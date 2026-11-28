@@ -261,14 +261,15 @@ fn search_result(
                                 .style(move |s| {
                                     let config = config.get();
                                     let icon_size = config.ui.icon_size() as f32;
-                                    s.margin_left(10.0 + icon_size + 6.0).hover(
-                                        |s| {
+                                    let text_height = config.ui.font_size() as f64;
+                                    s.margin_left(10.0 + icon_size + 6.0)
+                                        .hover(|s| {
                                             s.cursor(CursorStyle::Pointer)
                                                 .background(config.color(
                                                 LapceColor::PANEL_HOVERED_BACKGROUND,
                                             ))
-                                        },
-                                    )
+                                        })
+                                        .height(text_height)
                                 })
                                 .on_click_stop(
                                     move |_| {

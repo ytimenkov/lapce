@@ -2239,6 +2239,8 @@ fn palette_item(
     config: ReadSignal<Arc<LapceConfig>>,
     keymap: Option<&KeyMap>,
 ) -> impl View + use<> {
+    let text_height = config.get().ui.font_size() as f64;
+
     match &item.content {
         PaletteItemContent::File { path, .. }
         | PaletteItemContent::Reference { path, .. } => {
@@ -2295,7 +2297,9 @@ fn palette_item(
                         move || file_name_indices.clone(),
                         move || config.get().color(LapceColor::EDITOR_FOCUS),
                     )
-                    .style(|s| s.margin_right(6.0).max_width_full()),
+                    .style(move |s| {
+                        s.margin_right(6.0).max_width_full().height(text_height)
+                    }),
                     focus_text(
                         move || folder.clone(),
                         move || folder_indices.clone(),
@@ -2306,6 +2310,7 @@ fn palette_item(
                             .min_width(0.0)
                             .flex_grow(1.0f32)
                             .flex_basis(0.0)
+                            .height(text_height)
                     }),
                 ))
                 .style(|s| s.align_items(AlignItems::Center).max_width_full()),
@@ -2362,7 +2367,9 @@ fn palette_item(
                         move || text_indices.clone(),
                         move || config.get().color(LapceColor::EDITOR_FOCUS),
                     )
-                    .style(|s| s.margin_right(6.0).max_width_full()),
+                    .style(move |s| {
+                        s.margin_right(6.0).max_width_full().height(text_height)
+                    }),
                     focus_text(
                         move || hint.clone(),
                         move || hint_indices.clone(),
@@ -2373,6 +2380,7 @@ fn palette_item(
                             .min_width(0.0)
                             .flex_grow(1.0f32)
                             .flex_basis(0.0)
+                            .height(text_height)
                     }),
                 ))
                 .style(|s| s.align_items(AlignItems::Center).max_width_full()),
@@ -2439,7 +2447,9 @@ fn palette_item(
                         move || text_indices.clone(),
                         move || config.get().color(LapceColor::EDITOR_FOCUS),
                     )
-                    .style(|s| s.margin_right(6.0).max_width_full()),
+                    .style(move |s| {
+                        s.margin_right(6.0).max_width_full().height(text_height)
+                    }),
                     focus_text(
                         move || hint.clone(),
                         move || hint_indices.clone(),
@@ -2450,6 +2460,7 @@ fn palette_item(
                             .min_width(0.0)
                             .flex_grow(1.0f32)
                             .flex_basis(0.0)
+                            .height(text_height)
                     }),
                 ))
                 .style(|s| s.align_items(AlignItems::Center).max_width_full()),
@@ -2508,7 +2519,9 @@ fn palette_item(
                         move || text_indices.clone(),
                         move || config.get().color(LapceColor::EDITOR_FOCUS),
                     )
-                    .style(|s| s.margin_right(6.0).max_width_full()),
+                    .style(move |s| {
+                        s.margin_right(6.0).max_width_full().height(text_height)
+                    }),
                     focus_text(
                         move || hint.clone(),
                         move || hint_indices.clone(),
@@ -2519,6 +2532,7 @@ fn palette_item(
                             .min_width(0.0)
                             .flex_grow(1.0f32)
                             .flex_basis(0.0)
+                            .height(text_height)
                     }),
                 ))
                 .style(|s| s.align_items(AlignItems::Center).max_width_full()),
@@ -2545,10 +2559,11 @@ fn palette_item(
                         move || indices.clone(),
                         move || config.get().color(LapceColor::EDITOR_FOCUS),
                     )
-                    .style(|s| {
+                    .style(move |s| {
                         s.flex_row()
                             .flex_grow(1.0f32)
                             .align_items(AlignItems::Center)
+                            .height(text_height)
                     }),
                     stack((dyn_stack(
                         move || keys.clone(),
@@ -2588,7 +2603,11 @@ fn palette_item(
                     move || indices.clone(),
                     move || config.get().color(LapceColor::EDITOR_FOCUS),
                 )
-                .style(|s| s.align_items(AlignItems::Center).max_width_full()),
+                .style(move |s| {
+                    s.align_items(AlignItems::Center)
+                        .max_width_full()
+                        .height(text_height)
+                }),
             )
         }
         PaletteItemContent::FileChooserEntry { is_dir, .. } => {
@@ -2619,7 +2638,9 @@ fn palette_item(
                         move || indices.clone(),
                         move || config.get().color(LapceColor::EDITOR_FOCUS),
                     )
-                    .style(|s| s.margin_right(6.0).max_width_full()),
+                    .style(move |s| {
+                        s.margin_right(6.0).max_width_full().height(text_height)
+                    }),
                 ))
                 .style(|s| s.align_items(AlignItems::Center).max_width_full()),
             )
@@ -2649,7 +2670,9 @@ fn palette_item(
                         move || indices.clone(),
                         move || config.get().color(LapceColor::EDITOR_FOCUS),
                     )
-                    .style(|s| s.margin_right(6.0).max_width_full()),
+                    .style(move |s| {
+                        s.margin_right(6.0).max_width_full().height(text_height)
+                    }),
                 ))
                 .style(|s| s.align_items(AlignItems::Center).max_width_full()),
             )
@@ -2664,7 +2687,11 @@ fn palette_item(
                     move || indices.clone(),
                     move || config.get().color(LapceColor::EDITOR_FOCUS),
                 )
-                .style(|s| s.align_items(AlignItems::Center).max_width_full()),
+                .style(|s| {
+                    s.align_items(AlignItems::Center)
+                        .max_width_full()
+                        .height(text_height)
+                }),
             )
         }
     }
@@ -3176,6 +3203,7 @@ fn completion(window_tab_data: Rc<WindowTabData>) -> impl View {
     let active = completion_data.with_untracked(|c| c.active);
     let request_id =
         move || completion_data.with_untracked(|c| (c.request_id, c.input_id));
+    let text_height = config.get().ui.font_size() as f64;
     Scroll::new(
         virtual_stack(
             move || completion_data.with(|c| VectorItems(c.filtered_items.clone())),
@@ -3228,6 +3256,7 @@ fn completion(window_tab_data: Rc<WindowTabData>) -> impl View {
                         let config = config.get();
                         s.padding_horiz(5.0)
                             .min_width(0.0)
+                            .height(text_height)
                             .align_items(AlignItems::Center)
                             .size_full()
                             .cursor(CursorStyle::Pointer)
