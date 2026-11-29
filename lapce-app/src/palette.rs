@@ -7,7 +7,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
-        mpsc::{Receiver, Sender, TryRecvError, channel},
+        mpsc::{Receiver, TryRecvError, channel},
     },
     time::Instant,
 };
@@ -17,10 +17,9 @@ use floem::{
     ext_event::create_ext_action,
     prelude::Modifiers,
     reactive::{
-        ReadSignal, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate,
-        SignalWith, UpdaterEffect,
+        Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith,
+        SignalWrite, SyncRwSignal, SyncWriteSignal, UpdaterEffect,
     },
-    receiver_signal::ChannelSignal,
 };
 use itertools::Itertools;
 use lapce_core::{
@@ -32,7 +31,6 @@ use lapce_xi_rope::Rope;
 use lsp_types::{DocumentSymbol, DocumentSymbolResponse};
 use nucleo::Utf32Str;
 use strum::{EnumMessage, IntoEnumIterator};
-use tracing::error;
 
 use self::{
     item::{PaletteItem, PaletteItemContent},
@@ -73,10 +71,10 @@ pub struct PaletteData {
     pub run_id: RwSignal<u64>,
     pub workspace: Arc<LapceWorkspace>,
     pub status: RwSignal<PaletteStatus>,
-    pub index: RwSignal<usize>,
+    pub index: SyncRwSignal<usize>,
     pub preselect_index: RwSignal<Option<usize>>,
     pub items: RwSignal<imbl::Vector<PaletteItem>>,
-    pub filtered_items: ReadSignal<imbl::Vector<PaletteItem>>,
+    pub filtered_items: SyncRwSignal<imbl::Vector<PaletteItem>>,
     pub input: RwSignal<String>,
     pub kind: RwSignal<PaletteKind>,
     pub preview_editor: EditorData,
@@ -111,194 +109,157 @@ impl PaletteData {
     ) -> Self {
         let preview_editor = main_split.editors.make_local(cx, common.clone());
 
-        let (palette, set_filtered_items) = cx.enter(move || {
-            let (filtered_items, set_filtered_items) =
-                RwSignal::new_split(Default::default());
-            (
-                Self {
-                    run_id_counter: Arc::new(AtomicU64::new(0)),
-                    main_split,
-                    run_id: Default::default(),
-                    workspace,
-                    status: RwSignal::new(PaletteStatus::Inactive),
-                    index: Default::default(),
-                    preselect_index: Default::default(),
-                    items: Default::default(),
-                    filtered_items,
-                    preview_editor,
-                    has_preview: Default::default(),
-                    input: Default::default(),
-                    kind: RwSignal::new(PaletteKind::File),
-                    keypress,
-                    clicked_index: Default::default(),
-                    executed_commands: Default::default(),
-                    executed_run_configs: Default::default(),
-                    references: Default::default(),
-                    source_control,
-                    common,
-                    left_diff_path: Default::default(),
-                    file_chooser_directory: Default::default(),
-                },
-                set_filtered_items,
-            )
+        let palette = cx.enter(move || Self {
+            run_id_counter: Arc::new(AtomicU64::new(0)),
+            main_split,
+            run_id: Default::default(),
+            workspace,
+            status: RwSignal::new(PaletteStatus::Inactive),
+            index: SyncRwSignal::new_sync(Default::default()),
+            preselect_index: Default::default(),
+            items: Default::default(),
+            filtered_items: SyncRwSignal::new_sync(Default::default()),
+            preview_editor,
+            has_preview: Default::default(),
+            input: Default::default(),
+            kind: RwSignal::new(PaletteKind::File),
+            keypress,
+            clicked_index: Default::default(),
+            executed_commands: Default::default(),
+            executed_run_configs: Default::default(),
+            references: Default::default(),
+            source_control,
+            common,
+            left_diff_path: Default::default(),
+            file_chooser_directory: Default::default(),
         });
 
-        let (run_tx, run_rx) = channel();
+        let (req_tx, req_rx) = channel();
 
-        // this effect only monitors items change
-        cx.create_effect({
-            let run_id = palette.run_id.read_only();
-            let input = palette.input.read_only();
-            let items = palette.items.read_only();
-            let preselect_index = palette.preselect_index;
-            let run_tx = run_tx.clone();
-
-            move |_| {
-                let preselect_index =
-                    preselect_index.try_update(|i| i.take()).unwrap();
-
-                if let Err(err) = run_tx.send((
-                    run_id.get_untracked(),
-                    input.get_untracked(),
-                    items.get(),
-                    preselect_index,
-                )) {
-                    tracing::error!("{:?}", err);
-                }
-            }
-        });
-
-        // this effect only monitors input change
-        cx.create_effect({
-            let kind = palette.kind.read_only();
-            let input = palette.input.read_only();
-            let items = palette.items.read_only();
-            let run_id = palette.run_id.read_only();
-
-            move |last_kind| {
-                let kind = kind.get();
-                let input = input.get();
-                if last_kind != Some(kind) {
-                    return kind;
-                }
-                if let Err(err) = run_tx.send((
-                    run_id.get_untracked(),
-                    input,
-                    items.get_untracked(),
-                    None,
-                )) {
-                    tracing::error!("{:?}", err);
-                }
-                kind
-            }
-        });
-
-        let (resp_tx, resp_rx) = channel();
         std::thread::Builder::new()
             .name("PaletteUpdateProcess".to_owned())
             .spawn({
                 let run_id = palette.run_id_counter.clone();
+                let filtered_items = palette.filtered_items.write_only();
+                let index = palette.index.write_only();
 
                 move || {
-                    Self::update_process(run_id, run_rx, resp_tx);
+                    Self::update_process(run_id, req_rx, filtered_items, index);
                 }
             })
             .unwrap();
 
-        cx.create_effect({
-            let resp = ChannelSignal::new(resp_rx);
-            let run_id = palette.run_id.read_only();
-            let input = palette.input.read_only();
-            let index = palette.index.write_only();
-
-            move |_| {
-                if let Some((
-                    filter_run_id,
-                    filter_input,
-                    new_items,
-                    preselect_index,
-                )) = resp.get()
-                {
-                    if run_id.get_untracked() == filter_run_id
-                        && input.get_untracked() == filter_input
-                    {
-                        set_filtered_items.set(new_items);
-                        index.set(preselect_index.unwrap_or_default());
-                    }
-                }
-            }
-        });
-
-        // TODO: This is quite strange effect... Should be either updater effect or
-        // palette.select() run as an effect for setting index.
-        // otherwise, palette.select() does a lot of .get_untracked()...
-        cx.create_effect({
-            let palette = palette.clone();
-            let clicked_index = palette.clicked_index.read_only();
-            let index = palette.index.write_only();
-
-            move |_| {
-                if let Some(clicked_index) = clicked_index.get() {
-                    index.set(clicked_index);
-                    palette.select();
-                }
-            }
-        });
-
-        // Monitors when the palette's input changes, so that it can update the stored input
-        // and kind of palette.
-        cx.create_effect({
-            let palette = palette.clone();
-            let input = palette.input;
-            let kind = palette.kind;
-            let status = palette.status.read_only();
-
-            move |last_input| {
-                // TODO(minor, perf): this could have perf issues if the user accidentally pasted a huge amount of text into the palette.
-                let new_input = input.get();
-
-                let status = status.get_untracked();
-                if status == PaletteStatus::Inactive {
-                    // If the status is inactive, we set the input to None,
-                    // so that when we actually run the palette, the input
-                    // can be compared with this None.
-                    return None;
-                }
-
-                let last_input = last_input.flatten();
-
-                // If the input is not equivalent to the current input, or not initialized, then we
-                // need to update the information about the palette.
-                if last_input.as_ref() != Some(&new_input) {
-                    // TODO: Do we really need try_update/unwrap or update is fine which skips None?
-                    let (kind, new_kind) = kind
-                        .try_update(|kind| {
-                            (*kind, kind.get_palette_kind(&new_input))
-                        })
-                        .unwrap();
-
-                    if last_input.is_none() || kind != new_kind {
-                        palette.run_inner(new_kind);
-                    } else if new_kind == PaletteKind::WorkspaceSymbol {
-                        // TODO: Why is this special?
-                        palette.run_inner(PaletteKind::WorkspaceSymbol);
-                    }
-                }
-                Some(new_input)
-            }
-        });
-
         cx.enter(|| {
+            // Update preview when filtered items or index change.
             UpdaterEffect::new(
                 {
                     let index = palette.index.read_only();
-                    move || index.track()
+                    let filtered_items = palette.filtered_items;
+                    move || (filtered_items.get(), index.get())
                 },
                 {
                     let palette = palette.clone();
-                    move |_| palette.preview()
+
+                    move |(filtered_items, index)| {
+                        palette.preview(filtered_items, index);
+                    }
                 },
             );
+
+            // Update items for filtering source when input change results in kind change
+            UpdaterEffect::new_stateful(
+                {
+                    let input = palette.input.read_only();
+                    move |_| (input.get(), ())
+                },
+                {
+                    let kind = palette.kind.write_only();
+                    // TODO: This is a fat clone of palette :/
+                    let palette = palette.clone();
+
+                    move |new_input: String, _| {
+                        Effect::batch(|| {
+                            // TODO:  original effect tracked status change to inactive and bailed out early.
+                            // TODO: Not every kind can change freely to any kind, so maybe it could be determined
+                            // upfront when running palette - giving it items provider and consumer. Having everything
+                            // hardcoded in palette doesn't feel correct.
+                            let (kind, changed) = kind
+                                .try_update(|kind| {
+                                    let new_kind = kind.get_palette_kind(&new_input);
+                                    let changed = new_kind != *kind;
+                                    *kind = new_kind;
+                                    (new_kind, changed)
+                                })
+                                .unwrap();
+
+                            if changed {
+                                // NOTE: run_inner updates items, but they may arrive late - especially if an RPC needs to be made
+                                // to the proxy.
+                                // TODO: If there are no items available immediately they should be cleared...
+                                palette.run_inner(kind);
+                            }
+                        });
+                    }
+                },
+            );
+
+            // Handle pointer click on item to select & execute it immediately.
+            UpdaterEffect::new(
+                {
+                    let clicked_index = palette.clicked_index.read_only();
+                    move || clicked_index.get()
+                },
+                {
+                    let index = palette.index.write_only();
+                    let palette = palette.clone();
+
+                    move |clicked_index| {
+                        if let Some(clicked_index) = clicked_index {
+                            // Batch to not trigger new preview when index changes.
+                            Effect::batch(|| {
+                                index.set(clicked_index);
+                                palette.select();
+                            });
+                        }
+                    }
+                },
+            );
+
+            // Send new input for filtering. "responses" are set directly into filtered_items which is
+            // thread-safe. There was ChannelSignal before but it spawns an extra thread which reads from
+            // channel and updates value which is Arc anyways plus does about same signaling.
+            Effect::new({
+                // TODO: run_id is actually a signal that items has changed to abort computation faster,
+                // but maybe there is a better way to handle it. Could be just hash.
+                // Floem has some primitives in virtual list which use hashing to decide whether to update.
+                // Or maybe pending filtering operation should be canceled here, where
+                // new data is submitted. Maybe there should be different structure than
+                // channel - we don't really need to store all intermediate results.
+                let run_id = palette.run_id.read_only();
+
+                let kind = palette.kind.read_only();
+                let input = palette.input.read_only();
+                let items = palette.items.read_only();
+                let preselect_index = palette.preselect_index.write_only();
+
+                move |_| {
+                    let input = input.get();
+                    let filtered = kind.get().get_input(&input);
+
+                    if let Err(err) = req_tx.send((
+                        run_id.get_untracked(),
+                        if filtered == input {
+                            input
+                        } else {
+                            filtered.to_owned()
+                        },
+                        items.get(),
+                        preselect_index.try_update(|val| val.take()).unwrap(),
+                    )) {
+                        tracing::error!("{:?}", err);
+                    }
+                }
+            });
         });
 
         palette
@@ -1151,7 +1112,7 @@ impl PaletteData {
             )) {
                 Ok(v) => Some(v),
                 Err(e) => {
-                    error!("Failed to parse uri: {e}");
+                    tracing::error!("Failed to parse uri: {e}");
                     None
                 }
             };
@@ -1443,14 +1404,12 @@ impl PaletteData {
     }
 
     /// Update the preview for the currently active palette item, if it has one.
-    fn preview(&self) {
+    fn preview(&self, filtered_items: imbl::Vector<PaletteItem>, index: usize) {
         if self.status.get_untracked() == PaletteStatus::Inactive {
             return;
         }
 
-        let index = self.index.get_untracked();
-        let items = self.filtered_items.get_untracked();
-        if let Some(item) = items.get(index) {
+        if let Some(item) = filtered_items.get(index) {
             match &item.content {
                 PaletteItemContent::PaletteHelp { .. } => {}
                 PaletteItemContent::File { .. } => {}
@@ -1700,7 +1659,8 @@ impl PaletteData {
     fn update_process(
         run_id: Arc<AtomicU64>,
         receiver: Receiver<(u64, String, imbl::Vector<PaletteItem>, Option<usize>)>,
-        resp_tx: Sender<(u64, String, imbl::Vector<PaletteItem>, Option<usize>)>,
+        filtered_items_setter: SyncWriteSignal<imbl::Vector<PaletteItem>>,
+        index_setter: SyncWriteSignal<usize>,
     ) {
         fn receive_batch(
             receiver: &Receiver<(
@@ -1711,21 +1671,15 @@ impl PaletteData {
             )>,
         ) -> Result<(u64, String, imbl::Vector<PaletteItem>, Option<usize>)>
         {
-            let (mut run_id, mut input, mut items, mut preselect_index) =
-                receiver.recv()?;
+            let mut update = receiver.recv()?;
             loop {
                 match receiver.try_recv() {
-                    Ok(update) => {
-                        run_id = update.0;
-                        input = update.1;
-                        items = update.2;
-                        preselect_index = update.3;
-                    }
+                    Ok(val) => update = val,
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => break,
                 }
             }
-            Ok((run_id, input, items, preselect_index))
+            Ok(update)
         }
 
         let mut matcher =
@@ -1741,14 +1695,12 @@ impl PaletteData {
                     items,
                     &mut matcher,
                 ) {
-                    if let Err(err) = resp_tx.send((
-                        current_run_id,
-                        input,
-                        filtered_items,
-                        preselect_index,
-                    )) {
-                        tracing::error!("{:?}", err);
-                    }
+                    // Use writer to make sure that update for index and items is sent simultaneously
+                    let mut items_writer = filtered_items_setter.write();
+                    let mut index_writer = index_setter.write();
+
+                    *items_writer = filtered_items;
+                    *index_writer = preselect_index.unwrap_or_default();
                 }
             } else {
                 return;

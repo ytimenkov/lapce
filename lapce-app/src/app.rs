@@ -29,7 +29,7 @@ use floem::{
     prelude::SignalTrack,
     reactive::{
         Effect, Memo, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate,
-        SignalWith, UpdaterEffect, create_rw_signal,
+        SignalWith, SyncReadSignal, UpdaterEffect, create_rw_signal,
     },
     receiver_signal::ChannelSignal,
     style::{
@@ -2234,7 +2234,7 @@ fn palette_item(
     workspace: Arc<LapceWorkspace>,
     i: usize,
     item: PaletteItem,
-    index: ReadSignal<usize>,
+    index: SyncReadSignal<usize>,
     palette_item_height: f64,
     config: ReadSignal<Arc<LapceConfig>>,
     keymap: Option<&KeyMap>,
