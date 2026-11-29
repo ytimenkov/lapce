@@ -98,8 +98,8 @@ use crate::{
     },
     markdown::MarkdownContent,
     palette::{
-        PaletteStatus,
         item::{PaletteItem, PaletteItemContent},
+        kind::PaletteKind,
     },
     panel::{position::PanelContainerPosition, view::panel_container_view},
     plugin::{PluginData, plugin_info_view},
@@ -2736,10 +2736,9 @@ fn palette_input(window_tab_data: Rc<WindowTabData>) -> impl View {
                     // TODO: This doesn't work since lapce takes over all key events at the top level view
                     // and propagates "manually". top-level view is always stays focused and receives events.
                     input_view_id.request_focus();
-                } else if palette.status.get_untracked() != PaletteStatus::Inactive {
+                } else if palette.kind.get_untracked() != PaletteKind::Inactive {
                     // TODO: Why go via command if it runs cancel in the end?.. Maybe just make it pub?
                     //palette.cancel();
-                    tracing::info!("Canceling focus");
                     crate::keypress::KeyPressFocus::run_command(
                         &palette,
                         &LapceCommand {
@@ -2789,7 +2788,6 @@ fn palette_content(
     let index = window_tab_data.palette.index.read_only();
     let clicked_index = window_tab_data.palette.clicked_index.write_only();
     let config = window_tab_data.common.config;
-    let run_id = window_tab_data.palette.run_id;
     let input = window_tab_data.palette.input.read_only();
     let palette_item_height = 25.0;
     let workspace = window_tab_data.workspace.clone();
@@ -2798,9 +2796,7 @@ fn palette_content(
             let workspace = workspace.clone();
             virtual_stack(
                 move || VectorItems(items.get()),
-                move |(i, _item)| {
-                    (run_id.get_untracked(), *i, input.get_untracked())
-                },
+                move |(i, _item)| (*i, input.get_untracked()),
                 move |(i, item)| {
                     let workspace = workspace.clone();
                     let keymap = {
@@ -2914,7 +2910,7 @@ fn palette_preview(window_tab_data: Rc<WindowTabData>) -> impl View {
 fn palette(window_tab_data: Rc<WindowTabData>) -> impl View {
     let layout_rect = window_tab_data.layout_rect.read_only();
     let palette_data = window_tab_data.palette.clone();
-    let status = palette_data.status.read_only();
+    let palette_kind = palette_data.kind.read_only();
     let config = palette_data.common.config;
     let has_preview = palette_data.has_preview.read_only();
     container(
@@ -2948,7 +2944,7 @@ fn palette(window_tab_data: Rc<WindowTabData>) -> impl View {
         }),
     )
     .style(move |s| {
-        s.display(if status.get() == PaletteStatus::Inactive {
+        s.display(if palette_kind.get() == PaletteKind::Inactive {
             Display::None
         } else {
             Display::Flex

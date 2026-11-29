@@ -25,6 +25,7 @@ pub enum PaletteKind {
     TerminalProfile,
     DiffFiles,
     HelpAndFile,
+    Inactive,
 }
 
 impl PaletteKind {
@@ -50,7 +51,8 @@ impl PaletteKind {
             | PaletteKind::LineEnding
             | PaletteKind::SCMReferences
             | PaletteKind::HelpAndFile
-            | PaletteKind::DiffFiles => "",
+            | PaletteKind::DiffFiles
+            | PaletteKind::Inactive => "",
             #[cfg(windows)]
             PaletteKind::WslHost => "",
         }
@@ -106,6 +108,7 @@ impl PaletteKind {
             }
             PaletteKind::TerminalProfile => None, // InternalCommand::NewTerminal
             PaletteKind::DiffFiles => Some(LapceWorkbenchCommand::DiffFiles),
+            PaletteKind::Inactive => None,
         }
     }
 
@@ -133,7 +136,9 @@ impl PaletteKind {
             | PaletteKind::IconTheme
             | PaletteKind::Language
             | PaletteKind::LineEnding
-            | PaletteKind::SCMReferences | PaletteKind::HelpAndFile
+            | PaletteKind::SCMReferences
+            | PaletteKind::HelpAndFile
+            | PaletteKind::Inactive
             | PaletteKind::DiffFiles => input,
             PaletteKind::PaletteHelp
             | PaletteKind::Command

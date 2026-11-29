@@ -79,7 +79,7 @@ use crate::{
     listener::Listener,
     lsp::path_from_url,
     main_split::{MainSplitData, SplitData, SplitDirection, SplitMoveDirection},
-    palette::{DEFAULT_RUN_TOML, PaletteData, PaletteStatus, kind::PaletteKind},
+    palette::{DEFAULT_RUN_TOML, PaletteData, kind::PaletteKind},
     panel::{
         call_hierarchy_view::{CallHierarchyData, CallHierarchyItemData},
         data::{PanelData, PanelSection, default_panel_order},
@@ -710,7 +710,7 @@ impl WindowTabData {
             | CommandKind::Focus(_)
             | CommandKind::Edit(_)
             | CommandKind::Move(_) => {
-                if self.palette.status.get_untracked() != PaletteStatus::Inactive {
+                if self.palette.kind.get_untracked() != PaletteKind::Inactive {
                     self.palette.run_command(&cmd, None, Modifiers::empty());
                 } else if let Some(editor_data) =
                     self.main_split.active_editor.get_untracked()

@@ -17,8 +17,9 @@ use floem::{
     ext_event::create_ext_action,
     prelude::Modifiers,
     reactive::{
-        Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith,
-        SignalWrite, SyncRwSignal, SyncWriteSignal, UpdaterEffect,
+        Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalRead, SignalUpdate,
+        SignalWith, SignalWrite, SyncReadSignal, SyncRwSignal, SyncWriteSignal,
+        UpdaterEffect, WriteSignal,
     },
 };
 use itertools::Itertools;
@@ -58,23 +59,14 @@ pub mod kind;
 
 pub const DEFAULT_RUN_TOML: &str = include_str!("../../defaults/run.toml");
 
-#[derive(Clone, PartialEq, Eq)]
-pub enum PaletteStatus {
-    Inactive,
-    Started,
-    Done,
-}
-
 #[derive(Clone)]
 pub struct PaletteData {
     run_id_counter: Arc<AtomicU64>,
-    pub run_id: RwSignal<u64>,
     pub workspace: Arc<LapceWorkspace>,
-    pub status: RwSignal<PaletteStatus>,
     pub index: SyncRwSignal<usize>,
     pub preselect_index: RwSignal<Option<usize>>,
-    pub items: RwSignal<imbl::Vector<PaletteItem>>,
-    pub filtered_items: SyncRwSignal<imbl::Vector<PaletteItem>>,
+    pub items: ReadSignal<imbl::Vector<PaletteItem>>,
+    pub filtered_items: SyncReadSignal<imbl::Vector<PaletteItem>>,
     pub input: RwSignal<String>,
     pub kind: RwSignal<PaletteKind>,
     pub preview_editor: EditorData,
@@ -109,29 +101,34 @@ impl PaletteData {
     ) -> Self {
         let preview_editor = main_split.editors.make_local(cx, common.clone());
 
-        let palette = cx.enter(move || Self {
-            run_id_counter: Arc::new(AtomicU64::new(0)),
-            main_split,
-            run_id: Default::default(),
-            workspace,
-            status: RwSignal::new(PaletteStatus::Inactive),
-            index: SyncRwSignal::new_sync(Default::default()),
-            preselect_index: Default::default(),
-            items: Default::default(),
-            filtered_items: SyncRwSignal::new_sync(Default::default()),
-            preview_editor,
-            has_preview: Default::default(),
-            input: Default::default(),
-            kind: RwSignal::new(PaletteKind::File),
-            keypress,
-            clicked_index: Default::default(),
-            executed_commands: Default::default(),
-            executed_run_configs: Default::default(),
-            references: Default::default(),
-            source_control,
-            common,
-            left_diff_path: Default::default(),
-            file_chooser_directory: Default::default(),
+        let (palette, items_setter, filtered_items_setter) = cx.enter(move || {
+            let (items, items_setter) = RwSignal::new_split(Default::default());
+            let (filtered_items, filtered_items_setter) =
+                SyncRwSignal::new_sync_split(Default::default());
+
+            let palette = Self {
+                run_id_counter: Default::default(),
+                main_split,
+                workspace,
+                index: SyncRwSignal::new_sync(Default::default()),
+                preselect_index: Default::default(),
+                items,
+                filtered_items,
+                preview_editor,
+                has_preview: Default::default(),
+                input: Default::default(),
+                kind: RwSignal::new(PaletteKind::Inactive),
+                keypress,
+                clicked_index: Default::default(),
+                executed_commands: Default::default(),
+                executed_run_configs: Default::default(),
+                references: Default::default(),
+                source_control,
+                common,
+                left_diff_path: Default::default(),
+                file_chooser_directory: Default::default(),
+            };
+            (palette, items_setter, filtered_items_setter)
         });
 
         let (req_tx, req_rx) = channel();
@@ -140,11 +137,15 @@ impl PaletteData {
             .name("PaletteUpdateProcess".to_owned())
             .spawn({
                 let run_id = palette.run_id_counter.clone();
-                let filtered_items = palette.filtered_items.write_only();
                 let index = palette.index.write_only();
 
                 move || {
-                    Self::update_process(run_id, req_rx, filtered_items, index);
+                    Self::update_process(
+                        run_id,
+                        req_rx,
+                        filtered_items_setter,
+                        index,
+                    );
                 }
             })
             .unwrap();
@@ -167,41 +168,43 @@ impl PaletteData {
             );
 
             // Update items for filtering source when input change results in kind change
-            UpdaterEffect::new_stateful(
-                {
-                    let input = palette.input.read_only();
-                    move |_| (input.get(), ())
-                },
-                {
-                    let kind = palette.kind.write_only();
-                    // TODO: This is a fat clone of palette :/
-                    let palette = palette.clone();
+            // This effect doesn't subscribe to kind directly, but still tracks to and from
+            // Inactive via input change (both run and close et input to empty).
+            Effect::new({
+                let kind = palette.kind.write_only();
+                let input = palette.input.read_only();
+                let has_preview = palette.has_preview.write_only();
+                let run_id_counter = palette.run_id_counter.clone();
 
-                    move |new_input: String, _| {
-                        Effect::batch(|| {
-                            // TODO:  original effect tracked status change to inactive and bailed out early.
-                            // TODO: Not every kind can change freely to any kind, so maybe it could be determined
-                            // upfront when running palette - giving it items provider and consumer. Having everything
-                            // hardcoded in palette doesn't feel correct.
-                            let (kind, changed) = kind
-                                .try_update(|kind| {
-                                    let new_kind = kind.get_palette_kind(&new_input);
-                                    let changed = new_kind != *kind;
-                                    *kind = new_kind;
-                                    (new_kind, changed)
-                                })
-                                .unwrap();
+                // TODO: This is a fat clone of palette :/
+                let palette = palette.clone();
 
-                            if changed {
-                                // NOTE: run_inner updates items, but they may arrive late - especially if an RPC needs to be made
-                                // to the proxy.
-                                // TODO: If there are no items available immediately they should be cleared...
-                                palette.run_inner(kind);
-                            }
-                        });
-                    }
-                },
-            );
+                move |prev_kind| {
+                    Effect::batch(|| {
+                        let input = input.read();
+
+                        let kind = kind
+                            .try_update(|kind| {
+                                *kind = kind.get_palette_kind(&input);
+                                *kind
+                            })
+                            .unwrap();
+
+                        if Some(kind) != prev_kind {
+                            has_preview.set(false);
+                            items_setter.update(|items| items.clear());
+
+                            // Bump run_id even if palette switches to Inactive to abort all incoming updates
+                            // to filtered items.
+                            let run_id =
+                                run_id_counter.fetch_add(1, Ordering::Relaxed) + 1;
+
+                            palette.update_items(kind, run_id, items_setter);
+                        }
+                        kind
+                    })
+                }
+            });
 
             // Handle pointer click on item to select & execute it immediately.
             UpdaterEffect::new(
@@ -235,24 +238,25 @@ impl PaletteData {
                 // Or maybe pending filtering operation should be canceled here, where
                 // new data is submitted. Maybe there should be different structure than
                 // channel - we don't really need to store all intermediate results.
-                let run_id = palette.run_id.read_only();
+                let curent_run_id = palette.run_id_counter.clone();
 
                 let kind = palette.kind.read_only();
                 let input = palette.input.read_only();
-                let items = palette.items.read_only();
+                let items = palette.items;
                 let preselect_index = palette.preselect_index.write_only();
 
                 move |_| {
-                    let input = input.get();
-                    let filtered = kind.get().get_input(&input);
+                    let mut input = input.get();
+                    let stripped_input = kind.get().get_input(&input);
+
+                    // Often input is not modified, so reuse it to save on string copy when sending to channel.
+                    if stripped_input != input {
+                        input = stripped_input.to_owned();
+                    }
 
                     if let Err(err) = req_tx.send((
-                        run_id.get_untracked(),
-                        if filtered == input {
-                            input
-                        } else {
-                            filtered.to_owned()
-                        },
+                        curent_run_id.load(Ordering::Relaxed),
+                        input,
                         items.get(),
                         preselect_index.try_update(|val| val.take()).unwrap(),
                     )) {
@@ -267,13 +271,11 @@ impl PaletteData {
 
     /// Start and focus the palette for the given kind.
     pub fn run(&self, kind: PaletteKind) {
-        self.common.focus.set(Focus::Palette);
-        self.status.set(PaletteStatus::Started);
-
-        // Refresh the palette input with only the symbol prefix, losing old content.
-        // NOTE: Setting kind shouldn't be needed, it is reactive via effect...
-        // self.kind.set(kind);
-        self.input.set(kind.symbol().to_owned());
+        Effect::batch(|| {
+            self.common.focus.set(Focus::Palette);
+            self.kind.set(kind);
+            self.input.set(kind.symbol().to_owned());
+        });
         // TODO: lapce's text input supported setting cursor position.
         // self.input_editor.cursor().update(|cursor| {
         //     cursor
@@ -298,81 +300,90 @@ impl PaletteData {
         }
     }
 
-    /// Execute the internal behavior of the palette for the given kind. This ignores updating and
-    /// focusing the palette input.
-    fn run_inner(&self, kind: PaletteKind) {
-        self.has_preview.set(false);
-
-        let run_id = self.run_id_counter.fetch_add(1, Ordering::Relaxed) + 1;
-        self.run_id.set(run_id);
-
+    // TODO: It should be a free function, not taking self. This way we don't need to clone
+    // whole palette data and at the same time risk accessing data which shouldn't be accessed.
+    fn update_items(
+        &self,
+        kind: PaletteKind,
+        run_id: u64,
+        items_setter: WriteSignal<imbl::Vector<PaletteItem>>,
+    ) {
         match kind {
-            PaletteKind::PaletteHelp => self.get_palette_help(),
+            PaletteKind::PaletteHelp => {
+                items_setter.set(self.get_palette_help_items());
+            }
             PaletteKind::File | PaletteKind::DiffFiles => {
-                self.get_files();
+                self.get_files_and_prepend(None, run_id, items_setter);
             }
             PaletteKind::FileChooser => {
-                self.get_files_in_file_chooser_dir();
+                self.get_files_in_file_chooser_dir(run_id, items_setter);
             }
-            PaletteKind::HelpAndFile => self.get_palette_help_and_file(),
+            PaletteKind::HelpAndFile => {
+                self.get_files_and_prepend(
+                    Some(self.get_palette_help_items()),
+                    run_id,
+                    items_setter,
+                );
+            }
             PaletteKind::Line => {
-                self.get_lines();
+                self.get_lines().map(move |items| items_setter.set(items));
             }
             PaletteKind::Command => {
-                self.get_commands();
+                items_setter.set(self.get_commands());
             }
             PaletteKind::Workspace => {
-                self.get_workspaces();
+                items_setter.set(self.get_workspaces());
             }
             PaletteKind::Reference => {
-                self.get_references();
+                items_setter.set(self.get_references());
             }
             PaletteKind::DocumentSymbol => {
-                self.get_document_symbols();
+                self.get_document_symbols(run_id, items_setter);
             }
             PaletteKind::WorkspaceSymbol => {
-                self.get_workspace_symbols();
+                self.get_workspace_symbols(run_id, items_setter);
             }
             PaletteKind::SshHost => {
-                self.get_ssh_hosts();
+                items_setter.set(self.get_ssh_hosts());
             }
             #[cfg(windows)]
             PaletteKind::WslHost => {
-                self.get_wsl_hosts();
+                items_setter.set(self.get_wsl_hosts());
             }
             PaletteKind::RunAndDebug => {
-                self.get_run_configs();
+                self.get_run_configs(run_id, items_setter);
             }
             PaletteKind::ColorTheme => {
-                self.get_color_themes();
+                items_setter.set(self.get_color_themes());
             }
             PaletteKind::IconTheme => {
-                self.get_icon_themes();
+                items_setter.set(self.get_icon_themes());
             }
             PaletteKind::Language => {
-                self.get_languages();
+                items_setter.set(self.get_languages());
             }
             PaletteKind::LineEnding => {
-                self.get_line_endings();
+                items_setter.set(self.get_line_endings());
             }
             PaletteKind::SCMReferences => {
-                self.get_scm_references();
+                items_setter.set(self.get_scm_references());
             }
-            PaletteKind::TerminalProfile => self.get_terminal_profiles(),
+            PaletteKind::TerminalProfile => {
+                items_setter.set(self.get_terminal_profiles())
+            }
+            PaletteKind::Inactive => {}
         }
     }
 
-    /// Initialize the palette with a list of the available palette kinds.
-    fn get_palette_help(&self) {
-        let items = self.get_palette_help_items();
-        self.items.set(items);
-    }
-
-    fn get_files_in_file_chooser_dir(&self) {
+    fn get_files_in_file_chooser_dir(
+        &self,
+        run_id: u64,
+        items_setter: WriteSignal<imbl::Vector<PaletteItem>>,
+    ) {
         let input = self.file_chooser_directory.get_untracked();
-        let items_set = self.items.write_only();
         let internal_command_sender = self.common.internal_command.clone();
         let file_chooser_directory_writer = self.file_chooser_directory.write_only();
+        let run_id_counter = self.run_id_counter.clone();
         let send =
             create_ext_action(self.common.scope, move |result| match result {
                 Ok(ProxyResponse::ReadDirResponse { items, dir }) => {
@@ -421,8 +432,10 @@ impl PaletteData {
                             indices: vec![],
                         });
                     }
-                    // let item_len = palette_items.len();
-                    items_set.set(palette_items.into());
+
+                    if run_id == run_id_counter.load(Ordering::Relaxed) {
+                        items_setter.set(palette_items.into());
+                    }
                 }
                 _ => {
                     internal_command_sender.send(InternalCommand::ShowAlert {
@@ -471,17 +484,18 @@ impl PaletteData {
             .collect()
     }
 
-    fn get_palette_help_and_file(&self) {
-        let help_items = self.get_palette_help_items();
-        self.get_files_and_prepend(Some(help_items));
-    }
-
     // get the files in the current workspace
     // and prepend items if prepend is some
     // e.g. help_and_file
-    fn get_files_and_prepend(&self, prepend: Option<imbl::Vector<PaletteItem>>) {
+    fn get_files_and_prepend(
+        &self,
+        prepend: Option<imbl::Vector<PaletteItem>>,
+        run_id: u64,
+        items_setter: WriteSignal<imbl::Vector<PaletteItem>>,
+    ) {
         let workspace = self.workspace.clone();
-        let set_items = self.items.write_only();
+        let run_id_counter = self.run_id_counter.clone();
+
         let send =
             create_ext_action(self.common.scope, move |items: Vec<PathBuf>| {
                 let items = items
@@ -511,7 +525,9 @@ impl PaletteData {
                     new_items.append(prepend);
                 }
                 new_items.append(items);
-                set_items.set(new_items);
+                if run_id == run_id_counter.load(Ordering::Relaxed) {
+                    items_setter.set(new_items);
+                }
             });
         self.common.proxy.get_files(move |result| {
             if let Ok(ProxyResponse::GetFilesResponse { items }) = result {
@@ -520,55 +536,54 @@ impl PaletteData {
         });
     }
 
-    /// Initialize the palette with the files in the current workspace.
-    fn get_files(&self) {
-        self.get_files_and_prepend(None);
-    }
-
     /// Initialize the palette with the lines in the current document.
-    fn get_lines(&self) {
+    fn get_lines(&self) -> Option<imbl::Vector<PaletteItem>> {
         let editor = self.main_split.active_editor.get_untracked();
         let doc = match editor {
             Some(editor) => editor.doc(),
             None => {
-                return;
+                return None;
             }
         };
 
         let buffer = doc.buffer.get_untracked();
         let last_line_number = buffer.last_line() + 1;
         let last_line_number_len = last_line_number.to_string().len();
-        let items = buffer
-            .text()
-            .lines(0..buffer.len())
-            .enumerate()
-            .map(|(i, l)| {
-                let line_number = i + 1;
-                let text = format!(
-                    "{}{} {}",
-                    line_number,
-                    vec![" "; last_line_number_len - line_number.to_string().len()]
+        Some(
+            buffer
+                .text()
+                .lines(0..buffer.len())
+                .enumerate()
+                .map(|(i, l)| {
+                    let line_number = i + 1;
+                    let text = format!(
+                        "{}{} {}",
+                        line_number,
+                        vec![
+                            " ";
+                            last_line_number_len - line_number.to_string().len()
+                        ]
                         .join(""),
-                    l
-                );
-                PaletteItem {
-                    content: PaletteItemContent::Line {
-                        line: i,
-                        content: text.clone(),
-                    },
-                    filter_text: text,
-                    score: 0,
-                    indices: vec![],
-                }
-            })
-            .collect();
-        self.items.set(items);
+                        l
+                    );
+                    PaletteItem {
+                        content: PaletteItemContent::Line {
+                            line: i,
+                            content: text.clone(),
+                        },
+                        filter_text: text,
+                        score: 0,
+                        indices: vec![],
+                    }
+                })
+                .collect(),
+        )
     }
 
-    fn get_commands(&self) {
+    fn get_commands(&self) -> imbl::Vector<PaletteItem> {
         const EXCLUDED_ITEMS: &[&str] = &["palette.command"];
 
-        let items = self.keypress.with_untracked(|keypress| {
+        self.keypress.with_untracked(|keypress| {
             // Get all the commands we've executed, and sort them by how recently they were
             // executed. Ignore commands without descriptions.
             let mut items: imbl::Vector<PaletteItem> = self
@@ -608,13 +623,11 @@ impl PaletteData {
             }));
 
             items
-        });
-
-        self.items.set(items);
+        })
     }
 
     /// Initialize the palette with all the available workspaces, local and remote.
-    fn get_workspaces(&self) {
+    fn get_workspaces(&self) -> imbl::Vector<PaletteItem> {
         let workspaces = self
             .common
             .window_common
@@ -622,7 +635,7 @@ impl PaletteData {
             .recent_workspaces()
             .unwrap_or_default();
 
-        let items = workspaces
+        workspaces
             .into_iter()
             .filter_map(|w| {
                 let text = w.path.as_ref()?.to_str()?.to_string();
@@ -643,15 +656,12 @@ impl PaletteData {
                     indices: vec![],
                 })
             })
-            .collect();
-
-        self.items.set(items);
+            .collect()
     }
 
     /// Initialize the list of references in the file, from the current editor location.
-    fn get_references(&self) {
-        let items = self
-            .references
+    fn get_references(&self) -> imbl::Vector<PaletteItem> {
+        self.references
             .get_untracked()
             .into_iter()
             .map(|l| {
@@ -671,38 +681,40 @@ impl PaletteData {
                     indices: vec![],
                 }
             })
-            .collect();
-
-        self.items.set(items);
+            .collect()
     }
 
-    fn get_document_symbols(&self) {
-        let editor = self.main_split.active_editor.get_untracked();
-        let doc = match editor {
-            Some(editor) => editor.doc(),
-            None => {
-                self.items.update(|items| items.clear());
-                return;
-            }
-        };
-        let path = doc
-            .content
-            .with_untracked(|content| content.path().cloned());
-        let path = match path {
-            Some(path) => path,
-            None => {
-                self.items.update(|items| items.clear());
-                return;
-            }
+    fn get_document_symbols(
+        &self,
+        run_id: u64,
+        items_setter: WriteSignal<imbl::Vector<PaletteItem>>,
+    ) {
+        let Some(doc) = self
+            .main_split
+            .active_editor
+            .get_untracked()
+            .map(|editor| editor.doc())
+        else {
+            return;
         };
 
-        let set_items = self.items.write_only();
-        let send = create_ext_action(self.common.scope, move |result| {
-            if let Ok(ProxyResponse::GetDocumentSymbols { resp }) = result {
-                let items = Self::format_document_symbol_resp(resp);
-                set_items.set(items);
-            } else {
-                set_items.update(|items| items.clear());
+        let Some(path) = doc
+            .content
+            .with_untracked(|content| content.path().cloned())
+        else {
+            return;
+        };
+
+        let send = create_ext_action(self.common.scope, {
+            let run_id_counter = self.run_id_counter.clone();
+
+            move |result| {
+                if let Ok(ProxyResponse::GetDocumentSymbols { resp }) = result {
+                    let items = Self::format_document_symbol_resp(resp);
+                    if run_id == run_id_counter.load(Ordering::Relaxed) {
+                        items_setter.set(items);
+                    }
+                }
             }
         });
 
@@ -769,44 +781,51 @@ impl PaletteData {
         }
     }
 
-    fn get_workspace_symbols(&self) {
+    fn get_workspace_symbols(
+        &self,
+        run_id: u64,
+        items_setter: WriteSignal<imbl::Vector<PaletteItem>>,
+    ) {
         let input = self.input.get_untracked();
+        let run_id_counter = self.run_id_counter.clone();
 
-        let set_items = self.items.write_only();
         let send = create_ext_action(self.common.scope, move |result| {
-            if let Ok(ProxyResponse::GetWorkspaceSymbols { symbols }) = result {
-                let items: imbl::Vector<PaletteItem> = symbols
-                    .iter()
-                    .map(|s| {
-                        // TODO: Should we be using filter text?
-                        let mut filter_text = s.name.clone();
-                        if let Some(container_name) = s.container_name.as_ref() {
-                            filter_text += container_name;
-                        }
-                        PaletteItem {
-                            content: PaletteItemContent::WorkspaceSymbol {
-                                kind: s.kind,
-                                name: s.name.clone(),
-                                location: EditorLocation {
-                                    path: path_from_url(&s.location.uri),
-                                    position: Some(EditorPosition::Position(
-                                        s.location.range.start,
-                                    )),
-                                    scroll_offset: None,
-                                    ignore_unconfirmed: false,
-                                    same_editor_tab: false,
-                                },
-                                container_name: s.container_name.clone(),
+            let Ok(ProxyResponse::GetWorkspaceSymbols { symbols }) = result else {
+                return;
+            };
+
+            let items: imbl::Vector<PaletteItem> = symbols
+                .iter()
+                .map(|s| {
+                    // TODO: Should we be using filter text?
+                    let mut filter_text = s.name.clone();
+                    if let Some(container_name) = s.container_name.as_ref() {
+                        filter_text += container_name;
+                    }
+                    PaletteItem {
+                        content: PaletteItemContent::WorkspaceSymbol {
+                            kind: s.kind,
+                            name: s.name.clone(),
+                            location: EditorLocation {
+                                path: path_from_url(&s.location.uri),
+                                position: Some(EditorPosition::Position(
+                                    s.location.range.start,
+                                )),
+                                scroll_offset: None,
+                                ignore_unconfirmed: false,
+                                same_editor_tab: false,
                             },
-                            filter_text,
-                            score: 0,
-                            indices: Vec::new(),
-                        }
-                    })
-                    .collect();
-                set_items.set(items);
-            } else {
-                set_items.update(|items| items.clear());
+                            container_name: s.container_name.clone(),
+                        },
+                        filter_text,
+                        score: 0,
+                        indices: Vec::new(),
+                    }
+                })
+                .collect();
+
+            if run_id == run_id_counter.load(Ordering::Relaxed) {
+                items_setter.set(items);
             }
         });
 
@@ -817,7 +836,7 @@ impl PaletteData {
             });
     }
 
-    fn get_ssh_hosts(&self) {
+    fn get_ssh_hosts(&self) -> imbl::Vector<PaletteItem> {
         let workspaces = self
             .common
             .window_common
@@ -831,7 +850,7 @@ impl PaletteData {
             }
         }
 
-        let items = hosts
+        hosts
             .iter()
             .map(|host| PaletteItem {
                 content: PaletteItemContent::SshHost { host: host.clone() },
@@ -839,13 +858,13 @@ impl PaletteData {
                 score: 0,
                 indices: vec![],
             })
-            .collect();
-        self.items.set(items);
+            .collect()
     }
 
     #[cfg(windows)]
-    fn get_wsl_hosts(&self) {
+    fn get_wsl_hosts(&self) -> imbl::Vector<PaletteItem> {
         use std::{os::windows::process::CommandExt, process};
+        // TODO: This should be async, we're stalling UI thread.
         let cmd = process::Command::new("wsl")
             .creation_flags(0x08000000) // CREATE_NO_WINDOW
             .arg("-l")
@@ -892,7 +911,7 @@ impl PaletteData {
             }
         }
 
-        let items = hosts
+        hosts
             .iter()
             .map(|host| PaletteItem {
                 content: PaletteItemContent::WslHost {
@@ -902,35 +921,52 @@ impl PaletteData {
                 score: 0,
                 indices: vec![],
             })
-            .collect();
-        self.items.set(items);
+            .collect()
     }
 
-    fn set_run_configs(&self, content: String) {
-        let configs: Option<RunDebugConfigs> = toml::from_str(&content).ok();
-        if configs.is_none() {
+    fn set_run_configs(&self, content: String) -> Option<imbl::Vector<PaletteItem>> {
+        let Ok(configs) = toml::from_str::<RunDebugConfigs>(&content) else {
             if let Some(path) = self.workspace.path.as_ref() {
                 let path = path.join(".lapce").join("run.toml");
                 self.common
                     .internal_command
                     .send(InternalCommand::OpenFile { path });
             }
-        }
+            return None;
+        };
 
         let executed_run_configs = self.executed_run_configs.borrow();
         let mut items = Vec::new();
-        if let Some(configs) = configs.as_ref() {
-            for config in &configs.configs {
+
+        for config in &configs.configs {
+            items.push((
+                executed_run_configs.get(&(RunDebugMode::Run, config.name.clone())),
+                PaletteItem {
+                    content: PaletteItemContent::RunAndDebug {
+                        mode: RunDebugMode::Run,
+                        config: config.clone(),
+                    },
+                    filter_text: format!(
+                        "Run {} {} {}",
+                        config.name,
+                        config.program,
+                        config.args.clone().unwrap_or_default().join(" ")
+                    ),
+                    score: 0,
+                    indices: vec![],
+                },
+            ));
+            if config.ty.is_some() {
                 items.push((
                     executed_run_configs
-                        .get(&(RunDebugMode::Run, config.name.clone())),
+                        .get(&(RunDebugMode::Debug, config.name.clone())),
                     PaletteItem {
                         content: PaletteItemContent::RunAndDebug {
-                            mode: RunDebugMode::Run,
+                            mode: RunDebugMode::Debug,
                             config: config.clone(),
                         },
                         filter_text: format!(
-                            "Run {} {} {}",
+                            "Debug {} {} {}",
                             config.name,
                             config.program,
                             config.args.clone().unwrap_or_default().join(" ")
@@ -939,64 +975,55 @@ impl PaletteData {
                         indices: vec![],
                     },
                 ));
-                if config.ty.is_some() {
-                    items.push((
-                        executed_run_configs
-                            .get(&(RunDebugMode::Debug, config.name.clone())),
-                        PaletteItem {
-                            content: PaletteItemContent::RunAndDebug {
-                                mode: RunDebugMode::Debug,
-                                config: config.clone(),
-                            },
-                            filter_text: format!(
-                                "Debug {} {} {}",
-                                config.name,
-                                config.program,
-                                config.args.clone().unwrap_or_default().join(" ")
-                            ),
-                            score: 0,
-                            indices: vec![],
-                        },
-                    ));
-                }
             }
         }
 
         items.sort_by_key(|(executed, _item)| std::cmp::Reverse(executed.copied()));
-        self.items
-            .set(items.into_iter().map(|(_, item)| item).collect());
+
+        Some(items.into_iter().map(|(_, item)| item).collect())
     }
 
-    fn get_run_configs(&self) {
-        if let Some(workspace) = self.common.workspace.path.as_deref() {
-            let run_toml = workspace.join(".lapce").join("run.toml");
-            let (doc, new_doc) = self.main_split.get_doc(run_toml.clone(), None);
-            if !new_doc {
-                let content = doc.buffer.with_untracked(|b| b.to_string());
-                self.set_run_configs(content);
-            } else {
-                let loaded = doc.loaded;
-                let palette = self.clone();
-                self.common.scope.create_effect(move |prev_loaded| {
-                    if prev_loaded == Some(true) {
-                        return true;
-                    }
+    fn get_run_configs(
+        &self,
+        run_id: u64,
+        items_setter: WriteSignal<imbl::Vector<PaletteItem>>,
+    ) {
+        let Some(workspace) = self.common.workspace.path.as_deref() else {
+            return;
+        };
 
-                    let loaded = loaded.get();
-                    if loaded {
-                        let content = doc.buffer.with_untracked(|b| b.to_string());
-                        if content.is_empty() {
-                            doc.reload(Rope::from(DEFAULT_RUN_TOML), false);
-                        }
-                        palette.set_run_configs(content);
+        let run_toml = workspace.join(".lapce").join("run.toml");
+        let (doc, new_doc) = self.main_split.get_doc(run_toml.clone(), None);
+        if !new_doc {
+            let content = doc.buffer.with_untracked(|b| b.to_string());
+            self.set_run_configs(content)
+                .map(move |items| items_setter.set(items));
+        } else {
+            let loaded = doc.loaded;
+            let palette = self.clone();
+            self.common.scope.create_effect(move |prev_loaded| {
+                if prev_loaded == Some(true) {
+                    return true;
+                }
+
+                let loaded = loaded.get();
+                if loaded {
+                    let content = doc.buffer.with_untracked(|b| b.to_string());
+                    if content.is_empty() {
+                        doc.reload(Rope::from(DEFAULT_RUN_TOML), false);
                     }
-                    loaded
-                });
-            }
+                    if run_id == palette.run_id_counter.load(Ordering::Relaxed) {
+                        palette
+                            .set_run_configs(content)
+                            .map(move |items| items_setter.set(items));
+                    }
+                }
+                loaded
+            });
         }
     }
 
-    fn get_color_themes(&self) {
+    fn get_color_themes(&self) -> imbl::Vector<PaletteItem> {
         let config = self.common.config.get_untracked();
         let items = config
             .color_theme_list()
@@ -1012,10 +1039,10 @@ impl PaletteData {
             &items,
             &self.common.config.get_untracked().color_theme.name,
         );
-        self.items.set(items);
+        items
     }
 
-    fn get_icon_themes(&self) {
+    fn get_icon_themes(&self) -> imbl::Vector<PaletteItem> {
         let config = self.common.config.get_untracked();
         let items = config
             .icon_theme_list()
@@ -1031,10 +1058,10 @@ impl PaletteData {
             &items,
             &self.common.config.get_untracked().icon_theme.name,
         );
-        self.items.set(items);
+        items
     }
 
-    fn get_languages(&self) {
+    fn get_languages(&self) -> imbl::Vector<PaletteItem> {
         let langs = LapceLanguage::languages();
         let items = langs
             .iter()
@@ -1053,10 +1080,10 @@ impl PaletteData {
                 doc.syntax().with_untracked(|syntax| syntax.language.name());
             self.preselect_matching(&items, language);
         }
-        self.items.set(items);
+        items
     }
 
-    fn get_line_endings(&self) {
+    fn get_line_endings(&self) -> imbl::Vector<PaletteItem> {
         let items = [LineEnding::Lf, LineEnding::CrLf]
             .iter()
             .map(|l| PaletteItem {
@@ -1071,10 +1098,10 @@ impl PaletteData {
             let line_ending = doc.line_ending();
             self.preselect_matching(&items, line_ending.as_str());
         }
-        self.items.set(items);
+        items
     }
 
-    fn get_scm_references(&self) {
+    fn get_scm_references(&self) -> imbl::Vector<PaletteItem> {
         let branches = self.source_control.branches.get_untracked();
         let tags = self.source_control.tags.get_untracked();
         let mut items: imbl::Vector<PaletteItem> = imbl::Vector::new();
@@ -1098,10 +1125,10 @@ impl PaletteData {
                 indices: Vec::new(),
             });
         }
-        self.items.set(items);
+        items
     }
 
-    fn get_terminal_profiles(&self) {
+    fn get_terminal_profiles(&self) -> imbl::Vector<PaletteItem> {
         let profiles = self.common.config.get().terminal.profiles.clone();
         let mut items: imbl::Vector<PaletteItem> = imbl::Vector::new();
 
@@ -1134,7 +1161,7 @@ impl PaletteData {
             });
         }
 
-        self.items.set(items);
+        items
     }
 
     fn preselect_matching(&self, items: &imbl::Vector<PaletteItem>, matching: &str) {
@@ -1405,7 +1432,9 @@ impl PaletteData {
 
     /// Update the preview for the currently active palette item, if it has one.
     fn preview(&self, filtered_items: imbl::Vector<PaletteItem>, index: usize) {
-        if self.status.get_untracked() == PaletteStatus::Inactive {
+        // TODO: Is it really needed? Preview is clsoed when items or kind change
+        // and this results in setting filtered_items to empty => no previw.
+        if self.kind.get_untracked() == PaletteKind::Inactive {
             return;
         }
 
@@ -1540,16 +1569,13 @@ impl PaletteData {
 
     /// Close the palette, reverting focus back to the workbench.
     fn close(&self) {
-        self.status.set(PaletteStatus::Inactive);
-        if self.common.focus.get_untracked() == Focus::Palette {
-            self.common.focus.set(Focus::Workbench);
-        }
-        self.has_preview.set(false);
-        self.items.update(|items| items.clear());
-        self.input.update(|input| input.clear());
-        // self.input_editor.cursor().update(|cursor| {
-        //     cursor.set_insert(Selection::caret(0, CursorAffinity::Backward))
-        // });
+        Effect::batch(|| {
+            if self.common.focus.get_untracked() == Focus::Palette {
+                self.common.focus.set(Focus::Workbench);
+            }
+            self.kind.set(PaletteKind::Inactive);
+            self.input.update(|input| input.clear());
+        });
     }
 
     /// Move to the next entry in the palette list, wrapping around if needed.
