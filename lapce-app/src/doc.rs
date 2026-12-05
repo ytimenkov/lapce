@@ -17,12 +17,11 @@ use floem::{
     ViewId,
     action::exec_after,
     ext_event::create_ext_action,
-    peniko::Color,
     prelude::Modifiers,
     reactive::{
-        ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith, batch,
+        Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith,
     },
-    text::{Affinity, Attrs, AttrsList, FamilyOwned, TextLayout},
+    text::{Attrs, AttrsList, FamilyOwned},
     views::editor::{
         CursorInfo, Editor, EditorStyle,
         actions::CommonAction,
@@ -475,7 +474,7 @@ impl Doc {
     }
 
     pub fn set_syntax(&self, syntax: Syntax) {
-        batch(|| {
+        Effect::batch(|| {
             self.syntax.set(syntax);
             if self.semantic_styles.with_untracked(|s| s.is_none()) {
                 self.clear_style_cache();
@@ -500,7 +499,7 @@ impl Doc {
 
     //// Initialize the content with some text, this marks the document as loaded.
     pub fn init_content(&self, content: Rope) {
-        batch(|| {
+        Effect::batch(|| {
             self.syntax.with_untracked(|syntax| {
                 self.buffer.update(|buffer| {
                     buffer.init_content(content);
@@ -657,7 +656,7 @@ impl Doc {
 
     pub fn apply_deltas(&self, deltas: &[(Rope, RopeDelta, InvalLines)]) {
         let rev = self.rev() - deltas.len() as u64;
-        batch(|| {
+        Effect::batch(|| {
             for (i, (_, delta, inval)) in deltas.iter().enumerate() {
                 self.update_styles(delta);
                 self.update_inlay_hints(delta);
@@ -704,7 +703,7 @@ impl Doc {
     }
 
     fn on_update(&self, edits: Option<SmallVec<[SyntaxEdit; 3]>>) {
-        batch(|| {
+        Effect::batch(|| {
             self.trigger_syntax_change(edits);
             self.trigger_head_change();
             self.check_auto_save();
@@ -812,7 +811,7 @@ impl Doc {
     /// Update the styles after an edit, so the highlights are at the correct positions.
     /// This does not do a reparse of the document itself.
     fn update_styles(&self, delta: &RopeDelta) {
-        batch(|| {
+        Effect::batch(|| {
             self.semantic_styles.update(|styles| {
                 if let Some(styles) = styles.as_mut() {
                     styles.apply_shape(delta);
@@ -1489,7 +1488,7 @@ impl Doc {
         col: usize,
     ) {
         // TODO: more granular invalidation
-        batch(|| {
+        Effect::batch(|| {
             self.inline_completion.set(Some(inline_completion));
             self.inline_completion_pos.set((line, col));
             self.clear_text_cache();

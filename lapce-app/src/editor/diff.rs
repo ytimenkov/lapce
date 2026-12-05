@@ -2,14 +2,14 @@ use std::{rc::Rc, sync::atomic};
 
 use floem::{
     View,
-    event::{Event, PointerScrollEventExt},
+    event::PointerScrollEventExt,
     ext_event::create_ext_action,
     kurbo::Size,
     prelude::listener as EventListener,
     reactive::{RwSignal, Scope, SignalGet, SignalUpdate, SignalWith},
     style::CursorStyle,
     views::{
-        Decorators, clip, dyn_stack, editor::id::EditorId, empty, label, stack, svg,
+        Clip, Decorators, Empty, Label, Stack, dyn_stack, editor::id::EditorId, svg,
     },
 };
 use lapce_core::buffer::{
@@ -361,25 +361,25 @@ pub fn diff_show_more_section_view(
     };
 
     let view_fn = move |section: DiffShowMoreSection| {
-        stack((
+        Stack::new((
             wave_box().style(move |s| {
                 s.absolute()
                     .size_pct(100.0, 100.0)
                     .color(config.get().color(LapceColor::PANEL_BACKGROUND))
             }),
-            label(move || format!("{} Hidden Lines", section.lines)),
-            label(|| "|".to_string()).style(|s| s.margin_left(10.0)),
-            stack((
+            Label::new(format!("{} Hidden Lines", section.lines)),
+            Label::new("|").style(|s| s.margin_left(10.0)),
+            Stack::new((
                 svg(move || config.get().ui_svg(LapceIcons::FOLD)).style(move |s| {
                     let config = config.get();
                     let size = config.ui.icon_size() as f32;
                     s.size(size, size)
                         .color(config.color(LapceColor::EDITOR_FOREGROUND))
                 }),
-                label(|| "Expand All".to_string()).style(|s| s.margin_left(6.0)),
+                Label::new("Expand All").style(|s| s.margin_left(6.0)),
             ))
             .on_event_stop(EventListener::PointerDown, move |_, _| {})
-            .on_click_stop(move |_event| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 left_editor_view.update(|editor_view| {
                     if let EditorViewKind::Diff(diff_info) = editor_view {
                         expand_diff_lines(
@@ -407,8 +407,8 @@ pub fn diff_show_more_section_view(
                     .items_center()
                     .hover(|s| s.cursor(CursorStyle::Pointer))
             }),
-            label(|| "|".to_string()).style(|s| s.margin_left(10.0)),
-            stack((
+            Label::new("|").style(|s| s.margin_left(10.0)),
+            Stack::new((
                 svg(move || config.get().ui_svg(LapceIcons::FOLD_UP)).style(
                     move |s| {
                         let config = config.get();
@@ -417,10 +417,10 @@ pub fn diff_show_more_section_view(
                             .color(config.color(LapceColor::EDITOR_FOREGROUND))
                     },
                 ),
-                label(|| "Expand Up".to_string()).style(|s| s.margin_left(6.0)),
+                Label::new("Expand Up").style(|s| s.margin_left(6.0)),
             ))
             .on_event_stop(EventListener::PointerDown, move |_, _| {})
-            .on_click_stop(move |_event| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 left_editor_view.update(|editor_view| {
                     if let EditorViewKind::Diff(diff_info) = editor_view {
                         expand_diff_lines(
@@ -448,8 +448,8 @@ pub fn diff_show_more_section_view(
                     .items_center()
                     .hover(|s| s.cursor(CursorStyle::Pointer))
             }),
-            label(|| "|".to_string()).style(|s| s.margin_left(10.0)),
-            stack((
+            Label::new("|").style(|s| s.margin_left(10.0)),
+            Stack::new((
                 svg(move || config.get().ui_svg(LapceIcons::FOLD_DOWN)).style(
                     move |s| {
                         let config = config.get();
@@ -458,10 +458,10 @@ pub fn diff_show_more_section_view(
                             .color(config.color(LapceColor::EDITOR_FOREGROUND))
                     },
                 ),
-                label(|| "Expand Down".to_string()).style(|s| s.margin_left(6.0)),
+                Label::new("Expand Down").style(|s| s.margin_left(6.0)),
             ))
             .on_event_stop(EventListener::PointerDown, move |_, _| {})
-            .on_click_stop(move |_event| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 left_editor_view.update(|editor_view| {
                     if let EditorViewKind::Diff(diff_info) = editor_view {
                         expand_diff_lines(
@@ -536,11 +536,11 @@ pub fn diff_show_more_section_view(
         })
     };
 
-    stack((
-        empty().style(move |s| {
+    Stack::new((
+        Empty::new().style(move |s| {
             s.height(config.get().editor.line_height() as f32 + 1.0)
         }),
-        clip(
+        Clip::new(
             dyn_stack(each_fn, key_fn, view_fn)
                 .style(|s| s.flex_col().size_pct(100.0, 100.0)),
         )

@@ -13,17 +13,17 @@ use floem::{
     prelude::listener as EventListener,
     prop_extractor,
     reactive::{
-        Memo, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith,
-        create_effect, create_memo, create_rw_signal,
+        Effect, Memo, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate,
+        SignalWith,
     },
     style::{
         CursorStyle, FontFamily, FontSize, FontStyle, FontWeight, LineHeight,
-        PaddingLeft, Style, TextColor,
+        PaddingLeft, TextColor,
     },
-    taffy::{self, prelude::NodeId},
+    taffy::prelude::NodeId,
     text::{Affinity, Attrs, AttrsList, FamilyOwned, TextLayout},
     ui_events::pointer::{PointerButton, PointerEvent},
-    unit::{FontSizeCx, Length, PxPct},
+    unit::FontSizeCx,
     views::Decorators,
 };
 use lapce_core::{
@@ -54,6 +54,7 @@ prop_extractor! {
 }
 
 /// Builder for creating a [`TextInput`] easily.
+#[derive(Default)]
 pub struct TextInputBuilder {
     is_focused: Option<Memo<bool>>,
     // TODO: it'd be nice to not need to box this
@@ -62,26 +63,15 @@ pub struct TextInputBuilder {
     keyboard_focus: RwSignal<bool>,
 }
 
-impl Default for TextInputBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl TextInputBuilder {
     pub fn new() -> Self {
-        Self {
-            is_focused: None,
-            key_focus: None,
-            value: None,
-            keyboard_focus: create_rw_signal(false),
-        }
+        Self::default()
     }
 
     pub fn is_focused(mut self, is_focused: impl Fn() -> bool + 'static) -> Self {
         let keyboard_focus = self.keyboard_focus;
         self.is_focused =
-            Some(create_memo(move |_| is_focused() || keyboard_focus.get()));
+            Some(Memo::new(move |_| is_focused() || keyboard_focus.get()));
         self
     }
 
@@ -118,7 +108,7 @@ impl TextInputBuilder {
         let is_focused = if let Some(is_focused) = self.is_focused {
             is_focused
         } else {
-            create_memo(move |_| keyboard_focus.get())
+            Memo::new(move |_| keyboard_focus.get())
         };
 
         if let Some(value) = self.value {
@@ -146,14 +136,14 @@ fn text_input_full<T: KeyPressFocus + 'static>(
     let cursor = e_data.cursor();
     let config = e_data.common.config;
     let keypress = e_data.common.keypress;
-    let window_origin = create_rw_signal(Point::ZERO);
-    let cursor_line = create_rw_signal(Line::new(Point::ZERO, Point::ZERO));
+    let window_origin = RwSignal::new(Point::ZERO);
+    let cursor_line = RwSignal::new(Line::new(Point::ZERO, Point::ZERO));
     let local_editor = e_data.clone();
     let editor = local_editor.editor.clone();
 
     {
         let doc = doc.get();
-        create_effect(move |_| {
+        Effect::new(move |_| {
             let offset = cursor.with(|c| c.offset());
             let (content, offset, preedit_range) = {
                 let content = doc.buffer.with(|b| b.to_string());
@@ -182,14 +172,14 @@ fn text_input_full<T: KeyPressFocus + 'static>(
     }
 
     {
-        create_effect(move |_| {
+        Effect::new(move |_| {
             let focus = is_focused.get();
             id.update_state(TextInputState::Focus(focus));
         });
 
         let editor = editor.clone();
         let ime_allowed = editor.ime_allowed;
-        create_effect(move |_| {
+        Effect::new(move |_| {
             let focus = is_focused.get();
             if focus {
                 if !ime_allowed.get_untracked() {
@@ -223,14 +213,14 @@ fn text_input_full<T: KeyPressFocus + 'static>(
         content: "".to_string(),
         focus: false,
         text_node: None,
-        text_layout: create_rw_signal(None),
+        text_layout: Default::default(),
         text_rect: Rect::ZERO,
         text_viewport: Rect::ZERO,
-        cursor_line,
+        // cursor_line,
         placeholder: "".to_string(),
         placeholder_text_layout: None,
         editor: e_data.clone(),
-        cursor_pos: Point::ZERO,
+        // cursor_pos: Point::ZERO,
         on_cursor_pos: None,
         hide_cursor: editor.cursor_info.hidden,
         style: Default::default(),
@@ -324,10 +314,10 @@ pub struct TextInput {
     text_rect: Rect,
     text_viewport: Rect,
     layout_rect: Rect,
-    cursor_line: RwSignal<Line>,
+    // cursor_line: RwSignal<Line>,
     placeholder: String,
     placeholder_text_layout: Option<TextLayout>,
-    cursor_pos: Point,
+    // cursor_pos: Point,
     on_cursor_pos: Option<Box<dyn Fn(Point)>>,
     hide_cursor: RwSignal<bool>,
     config: ReadSignal<Arc<LapceConfig>>,
@@ -337,7 +327,7 @@ pub struct TextInput {
 impl TextInput {
     pub fn placeholder(self, placeholder: impl Fn() -> String + 'static) -> Self {
         let id = self.id;
-        create_effect(move |_| {
+        Effect::new(move |_| {
             let placeholder = placeholder();
             id.update_state(TextInputState::Placeholder(placeholder));
         });
@@ -480,54 +470,54 @@ impl TextInput {
         }
     }
 
-    fn ensure_cursor_visible(&mut self) {
-        fn closest_on_axis(val: f64, min: f64, max: f64) -> f64 {
-            assert!(min <= max);
-            if val > min && val < max {
-                0.0
-            } else if val <= min {
-                val - min
-            } else {
-                val - max
-            }
-        }
+    // fn ensure_cursor_visible(&mut self) {
+    //     fn closest_on_axis(val: f64, min: f64, max: f64) -> f64 {
+    //         assert!(min <= max);
+    //         if val > min && val < max {
+    //             0.0
+    //         } else if val <= min {
+    //             val - min
+    //         } else {
+    //             val - max
+    //         }
+    //     }
 
-        let rect = Rect::ZERO.with_origin(self.cursor_pos).inflate(10.0, 0.0);
-        // clamp the target region size to our own size.
-        // this means we will show the portion of the target region that
-        // includes the origin.
-        let target_size = Size::new(
-            rect.width().min(self.text_viewport.width()),
-            rect.height().min(self.text_viewport.height()),
-        );
-        let rect = rect.with_size(target_size);
+    //     let rect = Rect::ZERO.with_origin(self.cursor_pos).inflate(10.0, 0.0);
+    //     // clamp the target region size to our own size.
+    //     // this means we will show the portion of the target region that
+    //     // includes the origin.
+    //     let target_size = Size::new(
+    //         rect.width().min(self.text_viewport.width()),
+    //         rect.height().min(self.text_viewport.height()),
+    //     );
+    //     let rect = rect.with_size(target_size);
 
-        let x0 = closest_on_axis(
-            rect.min_x(),
-            self.text_viewport.min_x(),
-            self.text_viewport.max_x(),
-        );
-        let x1 = closest_on_axis(
-            rect.max_x(),
-            self.text_viewport.min_x(),
-            self.text_viewport.max_x(),
-        );
-        let y0 = closest_on_axis(
-            rect.min_y(),
-            self.text_viewport.min_y(),
-            self.text_viewport.max_y(),
-        );
-        let y1 = closest_on_axis(
-            rect.max_y(),
-            self.text_viewport.min_y(),
-            self.text_viewport.max_y(),
-        );
+    //     let x0 = closest_on_axis(
+    //         rect.min_x(),
+    //         self.text_viewport.min_x(),
+    //         self.text_viewport.max_x(),
+    //     );
+    //     let x1 = closest_on_axis(
+    //         rect.max_x(),
+    //         self.text_viewport.min_x(),
+    //         self.text_viewport.max_x(),
+    //     );
+    //     let y0 = closest_on_axis(
+    //         rect.min_y(),
+    //         self.text_viewport.min_y(),
+    //         self.text_viewport.max_y(),
+    //     );
+    //     let y1 = closest_on_axis(
+    //         rect.max_y(),
+    //         self.text_viewport.min_y(),
+    //         self.text_viewport.max_y(),
+    //     );
 
-        let delta_x = if x0.abs() > x1.abs() { x0 } else { x1 };
-        let delta_y = if y0.abs() > y1.abs() { y0 } else { y1 };
-        let new_origin = self.text_viewport.origin() + Vec2::new(delta_x, delta_y);
-        self.clamp_text_viewport(self.text_viewport.with_origin(new_origin));
-    }
+    //     let delta_x = if x0.abs() > x1.abs() { x0 } else { x1 };
+    //     let delta_y = if y0.abs() > y1.abs() { y0 } else { y1 };
+    //     let new_origin = self.text_viewport.origin() + Vec2::new(delta_x, delta_y);
+    //     self.clamp_text_viewport(self.text_viewport.with_origin(new_origin));
+    // }
 }
 
 impl View for TextInput {
@@ -682,7 +672,7 @@ impl View for TextInput {
                 if pointer.button == Some(PointerButton::Primary)
                     && pointer.state.count == 2
                 {
-                    let (offset, affinity) = self.hit_index(pointer_pos);
+                    let (offset, _affinity) = self.hit_index(pointer_pos);
                     let (start, end) = self
                         .doc()
                         .buffer

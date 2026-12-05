@@ -1,4 +1,4 @@
-use std::{rc::Rc, sync::Arc};
+use std::rc::Rc;
 
 use floem::{
     kurbo::Size,
@@ -11,10 +11,7 @@ use super::{
     position::{PanelContainerPosition, PanelPosition},
     style::PanelStyle,
 };
-use crate::{
-    db::LapceDb,
-    window_tab::{CommonData, Focus},
-};
+use crate::window_tab::{CommonData, Focus};
 
 pub type PanelOrder = imbl::HashMap<PanelPosition, imbl::Vector<PanelKind>>;
 

@@ -2,11 +2,10 @@ use std::rc::Rc;
 
 use floem::{
     View,
-    prelude::Modifiers,
-    prelude::listener as EventListener,
+    prelude::{Modifiers, listener as EventListener},
     reactive::{RwSignal, Scope, SignalGet, SignalUpdate},
     style::{CursorStyle, Display, Position},
-    views::{Decorators, container, label, stack, svg},
+    views::{Container, Decorators, Label, Stack, svg},
 };
 use lapce_core::{command::FocusCommand, meta::VERSION, mode::Mode};
 
@@ -100,17 +99,17 @@ pub fn about_popup(window_tab_data: Rc<WindowTabData>) -> impl View {
     let logo_size = 100.0;
 
     exclusive_popup(window_tab_data, about_data.visible, move || {
-        stack((
+        Stack::new((
             svg(move || (config.get()).logo_svg()).style(move |s| {
                 s.size(logo_size, logo_size)
                     .color(config.get().color(LapceColor::EDITOR_FOREGROUND))
             }),
-            label(|| "Lapce".to_string()).style(move |s| {
+            Label::new("Lapce").style(move |s| {
                 s.font_bold()
                     .margin_top(10.0)
                     .color(config.get().color(LapceColor::EDITOR_FOREGROUND))
             }),
-            label(|| format!("Version: {}", VERSION)).style(move |s| {
+            Label::new(format!("Version: {}", VERSION)).style(move |s| {
                 s.margin_top(10.0)
                     .color(config.get().color(LapceColor::EDITOR_DIM))
             }),
@@ -142,7 +141,7 @@ pub fn about_popup(window_tab_data: Rc<WindowTabData>) -> impl View {
                 internal_command,
             )
             .style(|s| s.margin_top(10.0)),
-            label(|| "Attributions".to_string()).style(move |s| {
+            Label::new("Attributions").style(move |s| {
                 s.font_bold()
                     .color(config.get().color(LapceColor::EDITOR_DIM))
                     .margin_top(40.0)
@@ -167,9 +166,9 @@ fn exclusive_popup<V: View + 'static>(
 ) -> impl View {
     let config = window_tab_data.common.config;
 
-    container(
-        container(
-            container(content())
+    Container::new(
+        Container::new(
+            Container::new(content())
                 .style(move |s| {
                     let config = config.get();
                     s.padding_vert(25.0)

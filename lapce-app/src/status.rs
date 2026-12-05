@@ -6,13 +6,10 @@ use std::{
 use floem::{
     View,
     context::LayoutChanged,
-    event::EventPropagation,
-    prelude::listener as EventListener,
-    reactive::{
-        Memo, ReadSignal, RwSignal, SignalGet, SignalUpdate, SignalWith, create_memo,
-    },
+    event::{EventPropagation, listener as EventListener},
+    reactive::{Memo, ReadSignal, RwSignal, SignalGet, SignalUpdate, SignalWith},
     style::{AlignItems, CursorStyle, Display},
-    views::{Decorators, dyn_stack, label, stack, svg},
+    views::{Decorators, Label, Stack, dyn_stack, svg},
 };
 use indexmap::IndexMap;
 use lapce_core::mode::{Mode, VisualMode};
@@ -42,7 +39,7 @@ pub fn status(
     let editor = window_tab_data.main_split.active_editor;
     let panel = window_tab_data.panel.clone();
     let palette = window_tab_data.palette.clone();
-    let diagnostic_count = create_memo(move |_| {
+    let diagnostic_count = Memo::new(move |_| {
         let mut errors = 0;
         let mut warnings = 0;
         for (_, diagnostics) in diagnostics.get().iter() {
@@ -73,20 +70,20 @@ pub fn status(
     };
 
     let progresses = window_tab_data.progresses;
-    let mode = create_memo(move |_| window_tab_data.mode());
-    let pointer_down = floem::reactive::create_rw_signal(false);
+    let mode = Memo::new(move |_| window_tab_data.mode());
+    let pointer_down = RwSignal::new(false);
 
-    stack((
-        stack((
-            label(move || match mode.get() {
-                Mode::Normal => "Normal".to_string(),
-                Mode::Insert => "Insert".to_string(),
+    Stack::new((
+        Stack::new((
+            Label::new(match mode.get() {
+                Mode::Normal => "Normal",
+                Mode::Insert => "Insert",
                 Mode::Visual(mode) => match mode {
-                    VisualMode::Normal => "Visual".to_string(),
-                    VisualMode::Linewise => "Visual Line".to_string(),
-                    VisualMode::Blockwise => "Visual Block".to_string(),
+                    VisualMode::Normal => "Visual",
+                    VisualMode::Linewise => "Visual Line",
+                    VisualMode::Blockwise => "Visual Block",
                 },
-                Mode::Terminal => "Terminal".to_string(),
+                Mode::Terminal => "Terminal",
             })
             .style(move |s| {
                 let config = config.get();
@@ -126,14 +123,14 @@ pub fn status(
                     .align_items(AlignItems::Center)
                     .selectable(false)
             }),
-            stack((
+            Stack::new((
                 svg(move || config.get().ui_svg(LapceIcons::SCM)).style(move |s| {
                     let config = config.get();
                     let icon_size = config.ui.icon_size() as f32;
                     s.size(icon_size, icon_size)
                         .color(config.color(LapceColor::LAPCE_ICON_ACTIVE))
                 }),
-                label(branch).style(move |s| {
+                Label::derived(branch).style(move |s| {
                     s.margin_left(10.0)
                         .color(config.get().color(LapceColor::STATUS_FOREGROUND))
                         .selectable(false)
@@ -167,7 +164,7 @@ pub fn status(
             }),
             {
                 let panel = panel.clone();
-                stack((
+                Stack::new((
                     svg(move || config.get().ui_svg(LapceIcons::ERROR)).style(
                         move |s| {
                             let config = config.get();
@@ -176,8 +173,8 @@ pub fn status(
                                 .color(config.color(LapceColor::LAPCE_ICON_ACTIVE))
                         },
                     ),
-                    label(move || diagnostic_count.get().0.to_string()).style(
-                        move |s| {
+                    Label::derived(move || diagnostic_count.get().0.to_string())
+                        .style(move |s| {
                             s.margin_left(5.0)
                                 .color(
                                     config
@@ -185,8 +182,7 @@ pub fn status(
                                         .color(LapceColor::STATUS_FOREGROUND),
                                 )
                                 .selectable(false)
-                        },
-                    ),
+                        }),
                     svg(move || config.get().ui_svg(LapceIcons::WARNING)).style(
                         move |s| {
                             let config = config.get();
@@ -196,8 +192,8 @@ pub fn status(
                                 .color(config.color(LapceColor::LAPCE_ICON_ACTIVE))
                         },
                     ),
-                    label(move || diagnostic_count.get().1.to_string()).style(
-                        move |s| {
+                    Label::derived(move || diagnostic_count.get().1.to_string())
+                        .style(move |s| {
                             s.margin_left(5.0)
                                 .color(
                                     config
@@ -205,10 +201,9 @@ pub fn status(
                                         .color(LapceColor::STATUS_FOREGROUND),
                                 )
                                 .selectable(false)
-                        },
-                    ),
+                        }),
                 ))
-                .on_click_stop(move |_| {
+                .on_event_stop(EventListener::Click, move |_, _| {
                     panel.show_panel(&PanelKind::Problem);
                 })
                 .style(move |s| {
@@ -233,7 +228,7 @@ pub fn status(
                 .flex_grow(1.0f32)
                 .items_center()
         }),
-        stack((
+        Stack::new((
             {
                 let panel = panel.clone();
                 let icon = {
@@ -317,7 +312,7 @@ pub fn status(
                 .items_center()
                 .color(config.get().color(LapceColor::STATUS_FOREGROUND))
         }),
-        stack({
+        Stack::new({
             let palette_clone = palette.clone();
             let cursor_info = status_text(config, editor, move || {
                 if let Some(editor) = editor.get() {
@@ -352,7 +347,7 @@ pub fn status(
                 }
                 String::new()
             })
-            .on_click_stop(move |_| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 palette_clone.run(PaletteKind::Line);
             });
             let palette_clone = palette.clone();
@@ -364,7 +359,7 @@ pub fn status(
                     ""
                 }
             })
-            .on_click_stop(move |_| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 palette_clone.run(PaletteKind::LineEnding);
             });
             let palette_clone = palette.clone();
@@ -376,7 +371,7 @@ pub fn status(
                     "unknown"
                 }
             })
-            .on_click_stop(move |_| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 palette_clone.run(PaletteKind::Language);
             });
             (cursor_info, line_ending_info, language_info)
@@ -425,7 +420,7 @@ fn progress_view(
                 }
                 _ => p.title,
             };
-            label(move || progress.clone()).style(move |s| {
+            Label::new(progress).style(move |s| {
                 s.height_pct(100.0)
                     .min_width(0.0)
                     .margin_left(10.0)
@@ -444,7 +439,7 @@ fn status_text<S: std::fmt::Display + 'static>(
     editor: Memo<Option<EditorData>>,
     text: impl Fn() -> S + 'static,
 ) -> impl View {
-    label(text).style(move |s| {
+    Label::derived(text).style(move |s| {
         let config = config.get();
         let display = if editor
             .get()

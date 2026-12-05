@@ -7,24 +7,23 @@ use floem::{
     action::{set_ime_allowed, set_ime_cursor_area},
     context::{LayoutChanged, PaintCx, StyleCx},
     event::{
-        Event, EventPropagation, ImeEvent, PointerScrollEventExt,
-        listener::{EventListenerTrait, UpdatePhaseBoxTreeCommit},
+        EventPropagation, ImeEvent, PointerScrollEventExt,
+        listener::{
+            self as EventListener, EventListenerTrait, UpdatePhaseBoxTreeCommit,
+        },
     },
     kurbo::{Stroke, Vec2},
     peniko::{
         Color,
         kurbo::{Line, Point, Rect, Size},
     },
-    prelude::{SignalTrack, listener as EventListener},
     reactive::{
-        Memo, ReadSignal, RwSignal, SignalGet, SignalUpdate, SignalWith,
-        create_effect, create_memo, create_rw_signal,
+        Effect, Memo, ReadSignal, RwSignal, SignalGet, SignalTrack, SignalUpdate,
+        SignalWith,
     },
     style::{CursorColor, CursorStyle, CustomStylable, Style, TextColor},
-    taffy::prelude::NodeId,
-    ui_events::{keyboard::Modifiers, pointer::PointerEvent},
     views::{
-        Decorators, Scroll, clip, container, dyn_stack,
+        Clip, Container, Decorators, Empty, Label, Scroll, Stack, dyn_stack,
         editor::{
             CurrentLineColor, CursorSurroundingLines, Editor, EditorStyle,
             IndentGuideColor, IndentStyleProp, Modal, ModalRelativeLine,
@@ -38,9 +37,8 @@ use floem::{
             },
             visual_line::{RVLine, VLine},
         },
-        empty, label,
         scroll::{PropagatePointerWheel, ScrollChanged},
-        stack, svg,
+        svg,
     },
 };
 use itertools::Itertools;
@@ -143,7 +141,6 @@ pub struct EditorView {
     id: ViewId,
     editor: EditorData,
     is_active: Memo<bool>,
-    inner_node: Option<NodeId>,
     viewport: RwSignal<Rect>,
     debug_breakline: Memo<Option<(usize, PathBuf)>>,
 }
@@ -156,28 +153,28 @@ pub fn editor_view(
     let id = ViewId::new();
     id.register_listener(UpdatePhaseBoxTreeCommit::listener_key());
 
-    let is_active = create_memo(move |_| is_active(true));
+    let is_active = Memo::new(move |_| is_active(true));
 
     let viewport = e_data.viewport();
 
     let doc = e_data.doc_signal();
     let view_kind = e_data.kind;
     let screen_lines = e_data.screen_lines();
-    create_effect(move |_| {
+    Effect::new(move |_| {
         doc.track();
         view_kind.track();
         id.request_layout();
     });
 
     let hide_cursor = e_data.common.window_common.hide_cursor;
-    create_effect(move |_| {
+    Effect::new(move |_| {
         hide_cursor.track();
         let occurrences = doc.with(|doc| doc.find_result.occurrences);
         occurrences.track();
         id.request_paint();
     });
 
-    create_effect(move |last_rev| {
+    Effect::new(move |last_rev| {
         let buffer = doc.with(|doc| doc.buffer);
         let rev = buffer.with(|buffer| buffer.rev());
         if last_rev == Some(rev) {
@@ -190,7 +187,7 @@ pub fn editor_view(
     let config = e_data.common.config;
     let sticky_header_height_signal = e_data.sticky_header_height;
     let editor2 = e_data.clone();
-    create_effect(move |last_rev| {
+    Effect::new(move |last_rev| {
         let config = config.get();
         if !config.editor.sticky_header {
             return (DocContent::Local, 0, 0, Rect::ZERO, 0, None);
@@ -224,7 +221,7 @@ pub fn editor_view(
         rev
     });
 
-    create_effect({
+    Effect::new({
         let editor_cursor = e_data.cursor();
         move |_| {
             let offset = editor_cursor.get().offset();
@@ -232,7 +229,7 @@ pub fn editor_view(
         }
     });
 
-    create_effect(move |_| {
+    Effect::new(move |_| {
         let highlights = doc.with(|doc| doc.highlights);
         highlights.track();
         id.request_paint();
@@ -248,7 +245,7 @@ pub fn editor_view(
     let ime_allowed = e_data.common.window_common.ime_allowed;
     let editor_viewport = e_data.viewport();
     let editor_cursor = e_data.cursor();
-    create_effect(move |_| {
+    Effect::new(move |_| {
         let active = is_active.get();
         if active && !find_focus.get() {
             if !cursor.with(|c| c.is_insert()) {
@@ -277,7 +274,6 @@ pub fn editor_view(
         id,
         editor: e_data,
         is_active,
-        inner_node: None,
         viewport,
         debug_breakline,
     }
@@ -1364,9 +1360,9 @@ pub fn editor_container_view(
     let viewport = ed.viewport;
     let screen_lines = ed.screen_lines;
 
-    stack((
+    Stack::new((
         editor_breadcrumbs(workspace, editor.get_untracked(), config),
-        stack((
+        Stack::new((
             editor_gutter(window_tab_data.clone(), editor),
             editor_gutter_folding_range(
                 window_tab_data.clone(),
@@ -1375,7 +1371,7 @@ pub fn editor_container_view(
                 viewport,
             ),
             editor_content(editor, debug_breakline, is_active),
-            empty().style(move |s| {
+            Empty::new().style(move |s| {
                 let config = config.get();
                 s.absolute()
                     .width_pct(100.0)
@@ -1443,9 +1439,9 @@ fn editor_gutter_breakpoint_view(
     common: Rc<CommonData>,
     icon_padding: f32,
 ) -> impl View {
-    let hovered = create_rw_signal(false);
+    let hovered = RwSignal::new(false);
     let config = common.config;
-    container(
+    Container::new(
         svg(move || config.get().ui_svg(LapceIcons::DEBUG_BREAKPOINT)).style(
             move |s| {
                 let config = config.get();
@@ -1456,7 +1452,7 @@ fn editor_gutter_breakpoint_view(
             },
         ),
     )
-    .on_click_stop(move |_| {
+    .on_event_stop(EventListener::Click, move |_, _| {
         let screen_lines = screen_lines.get_untracked();
         let line = screen_lines.lines.get(i).map(|r| r.line).unwrap_or(0);
         // let line = (viewport.get_untracked().y0
@@ -1553,7 +1549,7 @@ fn editor_gutter_breakpoints(
     let viewport = ed.viewport;
     let screen_lines = ed.screen_lines;
 
-    let num_display_lines = create_memo(move |_| {
+    let num_display_lines = Memo::new(move |_| {
         let screen_lines = screen_lines.get();
         screen_lines.lines.len()
         // let viewport = viewport.get();
@@ -1561,8 +1557,8 @@ fn editor_gutter_breakpoints(
         // (viewport.height() / line_height).ceil() as usize + 1
     });
 
-    clip(
-        stack((
+    Clip::new(
+        Stack::new((
             dyn_stack(
                 move || {
                     let num = num_display_lines.get();
@@ -1605,7 +1601,7 @@ fn editor_gutter_breakpoints(
                 move |(line, b)| (*line, b.active),
                 move |(line, breakpoint)| {
                     let active = breakpoint.active;
-                    container(
+                    Container::new(
                         svg(move || {
                             config.get().ui_svg(LapceIcons::DEBUG_BREAKPOINT)
                         })
@@ -1656,14 +1652,14 @@ fn editor_gutter_code_lens_view(
     icon_padding: f32,
 ) -> impl View {
     let config = window_tab_data.common.config;
-    let view = container(svg(move || config.get().ui_svg(LapceIcons::START)).style(
-        move |s| {
+    let view = Container::new(
+        svg(move || config.get().ui_svg(LapceIcons::START)).style(move |s| {
             let config = config.get();
             let size = config.ui.icon_size() as f32;
             s.size(size, size)
                 .color(config.color(LapceColor::LAPCE_ICON_ACTIVE))
-        },
-    ))
+        }),
+    )
     .style(move |s| {
         let config = config.get();
         s.padding(4.0)
@@ -1678,13 +1674,13 @@ fn editor_gutter_code_lens_view(
                 )
             })
     })
-    .on_click_stop({
-        move |_| {
+    .on_event_stop(EventListener::Click, {
+        move |_, _| {
             let (plugin_id, offset, lens) = lens.clone();
             window_tab_data.show_code_lens(true, plugin_id, offset, lens);
         }
     });
-    container(view).style(move |s| {
+    Container::new(view).style(move |s| {
         let line_info = screen_lines.with(|s| s.info_for_line(line));
         let line_y = line_info.clone().map(|l| l.y).unwrap_or(-100.0);
         let rect = viewport.get();
@@ -1707,7 +1703,7 @@ fn editor_gutter_folding_view(
     folding_display_item: FoldingDisplayItem,
 ) -> impl View {
     let config = window_tab_data.common.config;
-    let view = container(
+    let view = Container::new(
         svg(move || {
             let icon_str = match folding_display_item {
                 FoldingDisplayItem::UnfoldStart(_) => LapceIcons::FOLD_DOWN,
@@ -1737,7 +1733,7 @@ fn editor_gutter_folding_view(
                 )
             })
     });
-    container(view).style(move |s| {
+    Container::new(view).style(move |s| {
         let line = folding_display_item.position().line;
         let line_info = screen_lines.with(|s| s.info_for_line(line as usize));
         let line_y = line_info.clone().map(|l| l.y).unwrap_or(-100.0);
@@ -1808,8 +1804,8 @@ fn editor_gutter_folding_range(
                 viewport,
                 item,
             )
-            .on_click_stop({
-                move |_| {
+            .on_event_stop(EventListener::Click, {
+                move |_, _| {
                     doc.get_untracked().folding_ranges.update(|x| match item {
                         FoldingDisplayItem::UnfoldStart(pos)
                         | FoldingDisplayItem::Folded(pos) => {
@@ -1861,7 +1857,7 @@ fn editor_gutter_code_actions(
     let viewport = ed.viewport;
     let cursor = ed.cursor;
 
-    let code_action_vline = create_memo(move |_| {
+    let code_action_vline = Memo::new(move |_| {
         let doc = doc.get();
         let (offset, affinity) =
             cursor.with(|cursor| (cursor.offset(), cursor.affinity()));
@@ -1876,8 +1872,8 @@ fn editor_gutter_code_actions(
         }
     });
 
-    container(
-        container(
+    Container::new(
+        Container::new(
             svg(move || config.get().ui_svg(LapceIcons::LIGHTBULB)).style(
                 move |s| {
                     let config = config.get();
@@ -1887,7 +1883,7 @@ fn editor_gutter_code_actions(
                 },
             ),
         )
-        .on_click_stop(move |_| {
+        .on_event_stop(EventListener::Click, move |_, _| {
             e_data.get_untracked().show_code_actions(true);
         })
         .style(move |s| {
@@ -1943,30 +1939,30 @@ fn editor_gutter(
     let scroll_delta = ed.scroll_delta;
     let screen_lines = ed.screen_lines;
 
-    let gutter_rect = create_rw_signal(Rect::ZERO);
-    let gutter_width = create_memo(move |_| gutter_rect.get().width());
+    let gutter_rect = RwSignal::new(Rect::ZERO);
+    let gutter_width = Memo::new(move |_| gutter_rect.get().width());
 
     let icon_total_width = move || {
         let icon_size = config.get().ui.icon_size() as f32;
         icon_size + icon_padding * 2.0
     };
 
-    let gutter_padding_right = create_memo(move |_| icon_total_width() + 6.0);
+    let gutter_padding_right = Memo::new(move |_| icon_total_width() + 6.0);
 
-    stack((
-        stack((
-            empty().style(move |s| s.width(icon_total_width() * 2.0 - 8.0)),
-            label(move || {
+    Stack::new((
+        Stack::new((
+            Empty::new().style(move |s| s.width(icon_total_width() * 2.0 - 8.0)),
+            Label::derived(move || {
                 let doc = doc.get();
                 doc.buffer.with(|b| b.last_line() + 1).to_string()
             }),
-            empty().style(move |s| s.width(gutter_padding_right.get())),
+            Empty::new().style(move |s| s.width(gutter_padding_right.get())),
         ))
         .debug_name("Centered Last Line Count")
         .style(|s| s.height_pct(100.0)),
         editor_gutter_breakpoints(window_tab_data.clone(), e_data, icon_padding),
-        clip(
-            stack((
+        Clip::new(
+            Stack::new((
                 editor_gutter_code_lens(
                     window_tab_data.clone(),
                     doc,
@@ -2005,7 +2001,7 @@ fn editor_breadcrumbs(
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
     let doc = e_data.doc_signal();
-    let doc_path = create_memo(move |_| {
+    let doc_path = Memo::new(move |_| {
         let doc = doc.get();
         let content = doc.content.get();
         if let DocContent::History(history) = &content {
@@ -2014,9 +2010,9 @@ fn editor_breadcrumbs(
             content.path().cloned()
         }
     });
-    container(
+    Container::new(
         Scroll::new(
-            stack((
+            Stack::new((
                 {
                     let workspace = workspace.clone();
                     dyn_stack(
@@ -2046,7 +2042,7 @@ fn editor_breadcrumbs(
                         },
                         |(i, section)| (*i, section.to_string()),
                         move |(i, section)| {
-                            stack((
+                            Stack::new((
                                 svg(move || {
                                     config
                                         .get()
@@ -2063,7 +2059,7 @@ fn editor_breadcrumbs(
                                             ),
                                         )
                                 }),
-                                label(move || section.clone())
+                                Label::new(section)
                                     .style(move |s| s.selectable(false)),
                             ))
                             .style(|s| s.items_center())
@@ -2071,7 +2067,7 @@ fn editor_breadcrumbs(
                     )
                     .style(|s| s.padding_horiz(10.0))
                 },
-                label(move || {
+                Label::derived(move || {
                     let doc = doc.get();
                     if let DocContent::History(history) = doc.content.get() {
                         format!("({})", history.version)
@@ -2143,7 +2139,7 @@ fn editor_content(
     });
 
     {
-        create_effect(move |_| {
+        Effect::new(move |_| {
             is_active(true);
             let e_data = e_data.get_untracked();
             e_data.cancel_completion();
@@ -2151,7 +2147,7 @@ fn editor_content(
         });
     }
 
-    let current_scroll = create_rw_signal(Vec2::ZERO);
+    let current_scroll = RwSignal::new(Vec2::ZERO);
 
     Scroll::new({
         let editor_content_view =
@@ -2184,7 +2180,7 @@ fn editor_content(
             .on_event_stop(EventListener::PointerUp, move |_, event| {
                 e_data.get_untracked().pointer_up(event);
             })
-            .on_event_stop(EventListener::PointerLeave, move |_, event| {
+            .on_event_stop(EventListener::PointerLeave, move |_, _| {
                 e_data.get_untracked().pointer_leave();
             })
     })
@@ -2275,7 +2271,7 @@ fn search_editor_view(
     let is_regex = find_editor.common.find.is_regex;
     let visual = find_editor.common.find.visual;
 
-    stack((
+    Stack::new((
         TextInputBuilder::new()
             .is_focused(move || {
                 is_active(true)
@@ -2352,7 +2348,7 @@ fn replace_editor_view(
     let config = replace_editor.common.config;
     let visual = replace_editor.common.find.visual;
 
-    stack((
+    Stack::new((
         TextInputBuilder::new()
             .is_focused(move || {
                 is_active(true)
@@ -2367,7 +2363,7 @@ fn replace_editor_view(
                 replace_focus.set(true);
             })
             .style(|s| s.width_pct(100.0)),
-        empty().style(move |s| {
+        Empty::new().style(move |s| {
             let config = config.get();
             let size = config.ui.icon_size() as f32 + 10.0;
             s.size(0.0, size).padding_vert(4.0)
@@ -2399,7 +2395,7 @@ fn find_view(
     let replace_doc = replace_editor.doc_signal();
     let focus = common.focus;
 
-    let find_pos = create_memo(move |_| {
+    let find_pos = Memo::new(move |_| {
         let visual = find_visual.get();
         if !visual {
             return (0, 0);
@@ -2418,9 +2414,9 @@ fn find_view(
         })
     });
 
-    container(
-        stack((
-            stack((
+    Container::new(
+        Stack::new((
+            Stack::new((
                 clickable_icon(
                     move || {
                         if replace_active.get() {
@@ -2444,7 +2440,7 @@ fn find_view(
                     is_active,
                     replace_focus,
                 ),
-                label(move || {
+                Label::derived(move || {
                     let (current, all) = find_pos.get();
                     if all == 0 {
                         "No Results".to_string()
@@ -2456,7 +2452,7 @@ fn find_view(
                 clickable_icon(
                     || LapceIcons::SEARCH_BACKWARD,
                     move || {
-                        editor.get_untracked().search_backward(Modifiers::empty());
+                        editor.get_untracked().search_backward(Default::default());
                     },
                     move || false,
                     || false,
@@ -2467,7 +2463,7 @@ fn find_view(
                 clickable_icon(
                     || LapceIcons::SEARCH_FORWARD,
                     move || {
-                        editor.get_untracked().search_forward(Modifiers::empty());
+                        editor.get_untracked().search_forward(Default::default());
                     },
                     move || false,
                     || false,
@@ -2488,8 +2484,8 @@ fn find_view(
                 .style(|s| s.padding_horiz(6.0)),
             ))
             .style(|s| s.items_center()),
-            stack((
-                empty().style(move |s| {
+            Stack::new((
+                Empty::new().style(move |s| {
                     let config = config.get();
                     let width = config.ui.icon_size() as f32 + 10.0 + 6.0 * 2.0;
                     s.width(width)

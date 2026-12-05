@@ -4,19 +4,17 @@ use floem::{
     View,
     action::show_context_menu,
     context::LayoutChanged,
-    event::Event,
+    event::listener as EventListener,
     menu::Menu,
     peniko::kurbo::Rect,
-    prelude::{SignalTrack, listener as EventListener},
-    reactive::{SignalGet, SignalUpdate, SignalWith, create_memo, create_rw_signal},
+    reactive::{Memo, RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith},
     style::{CursorStyle, Style},
     ui_events::pointer::PointerButton,
     views::{
-        Decorators, Scroll, container, dyn_stack,
+        Container, Decorators, Label, Scroll, Stack, dyn_stack,
         editor::view::{LineRegion, cursor_caret},
-        label,
         scroll::ScrollChanged,
-        stack, svg, text,
+        svg,
     },
 };
 use lapce_core::buffer::rope_text::RopeText;
@@ -47,7 +45,7 @@ pub fn source_control_panel(
     let cursor = editor.cursor();
     let viewport = editor.viewport();
     let window_origin = editor.window_origin();
-    let editor = create_rw_signal(editor);
+    let editor = RwSignal::new(editor);
     let is_active = move |tracked| {
         let focus = if tracked {
             focus.get()
@@ -56,23 +54,23 @@ pub fn source_control_panel(
         };
         focus == Focus::Panel(PanelKind::SourceControl)
     };
-    let is_empty = create_memo(move |_| {
+    let is_empty = Memo::new(move |_| {
         let doc = doc.get();
         doc.buffer.with(|b| b.len() == 0)
     });
-    let debug_breakline = create_memo(move |_| None);
+    let debug_breakline = Memo::new(move |_| None);
 
-    stack((
-        stack((
-            container({
+    Stack::new((
+        Stack::new((
+            Container::new({
                 Scroll::new({
-                    let view = stack((
+                    let view = Stack::new((
                         editor_view(
                             editor.get_untracked(),
                             debug_breakline,
                             is_active,
                         ),
-                        label(|| "Commit Message".to_string()).style(move |s| {
+                        Label::new("Commit Message").style(move |s| {
                             let config = config.get();
                             s.absolute()
                                 .items_center()
@@ -89,7 +87,6 @@ pub fn source_control_panel(
                             .padding_vert(6.0)
                             .hover(|s| s.cursor(CursorStyle::Text))
                     });
-                    let id = view.id();
                     view.on_event_cont(
                         EventListener::PointerDown,
                         move |_, event| {
@@ -158,8 +155,8 @@ pub fn source_control_panel(
             }),
             {
                 let source_control = source_control.clone();
-                label(|| "Commit".to_string())
-                    .on_click_stop(move |_| {
+                Label::new("Commit")
+                    .on_event_stop(EventListener::Click, move |_, _| {
                         source_control.commit();
                     })
                     .style(move |s| {
@@ -188,7 +185,7 @@ pub fn source_control_panel(
         ))
         .style(|s| s.flex_col().width_pct(100.0).padding(10.0)),
         foldable_panel_section(
-            text("Changes"),
+            Label::new("Changes"),
             file_diffs_view(source_control),
             window_tab_data.panel.section_open(PanelSection::Changes),
             config,
@@ -208,8 +205,8 @@ fn file_diffs_view(source_control: SourceControlData) -> impl View {
     let file_diffs = source_control.file_diffs;
     let config = source_control.common.config;
     let workspace = source_control.common.workspace.clone();
-    let panel_rect = create_rw_signal(Rect::ZERO);
-    let panel_width = create_memo(move |_| panel_rect.get().width());
+    let panel_rect = RwSignal::new(Rect::ZERO);
+    let panel_width = Memo::new(move |_| panel_rect.get().width());
     let lapce_command = source_control.common.lapce_command;
     let internal_command = source_control.common.internal_command;
 
@@ -237,14 +234,17 @@ fn file_diffs_view(source_control: SourceControlData) -> impl View {
             .unwrap_or("")
             .to_string();
         let style_path = path.clone();
-        stack((
-            checkbox(move || checked, config).on_click_stop(move |_| {
-                file_diffs.update(|diffs| {
-                    if let Some((_, checked)) = diffs.get_mut(&full_path) {
-                        *checked = !*checked;
-                    }
-                });
-            }),
+        Stack::new((
+            checkbox(move || checked, config).on_event_stop(
+                EventListener::Click,
+                move |_, _| {
+                    file_diffs.update(|diffs| {
+                        if let Some((_, checked)) = diffs.get_mut(&full_path) {
+                            *checked = !*checked;
+                        }
+                    });
+                },
+            ),
             svg(move || config.get().file_svg(&path).0).style(move |s| {
                 let config = config.get();
                 let size = config.ui.icon_size() as f32;
@@ -254,7 +254,7 @@ fn file_diffs_view(source_control: SourceControlData) -> impl View {
                     .margin(6.0)
                     .apply_opt(color, Style::color)
             }),
-            label(move || file_name.clone()).style(move |s| {
+            Label::new(file_name).style(move |s| {
                 let config = config.get();
                 let size = config.ui.icon_size() as f32;
                 let max_width = panel_width.get() as f32
@@ -271,7 +271,7 @@ fn file_diffs_view(source_control: SourceControlData) -> impl View {
                     .max_width(max_width)
                     .selectable(false)
             }),
-            label(move || folder.clone()).style(move |s| {
+            Label::new(folder).style(move |s| {
                 s.text_ellipsis()
                     .flex_grow(1.0f32)
                     .flex_basis(0.0)
@@ -279,7 +279,7 @@ fn file_diffs_view(source_control: SourceControlData) -> impl View {
                     .min_width(0.0)
                     .selectable(false)
             }),
-            container({
+            Container::new({
                 svg(move || {
                     let svg = match &diff {
                         FileDiff::Modified(_) => LapceIcons::SCM_DIFF_MODIFIED,
@@ -312,7 +312,7 @@ fn file_diffs_view(source_control: SourceControlData) -> impl View {
                     .justify_end()
             }),
         ))
-        .on_click_stop(move |_| {
+        .on_event_stop(EventListener::Click, move |_, _| {
             internal_command.send(InternalCommand::OpenFileChanges {
                 path: path_for_click.clone(),
             });
@@ -352,7 +352,7 @@ fn file_diffs_view(source_control: SourceControlData) -> impl View {
         })
     };
 
-    container({
+    Container::new({
         Scroll::new({
             dyn_stack(
                 move || file_diffs.get(),

@@ -2,13 +2,11 @@ use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use floem::{
     View,
+    event::listener as EventListener,
     peniko::Color,
-    reactive::{
-        ReadSignal, SignalGet, SignalUpdate, SignalWith, create_effect,
-        create_rw_signal,
-    },
+    reactive::{Effect, ReadSignal, RwSignal, SignalGet, SignalUpdate, SignalWith},
     style::{CursorStyle, Style},
-    views::{Decorators, Scroll, container, dyn_stack, label, stack, svg},
+    views::{Container, Decorators, Label, Scroll, Stack, dyn_stack, svg},
 };
 use lsp_types::{DiagnosticRelatedInformation, DiagnosticSeverity};
 
@@ -57,7 +55,7 @@ fn problem_section(
     let config = window_tab_data.common.config;
     let main_split = window_tab_data.main_split.clone();
     let internal_command = window_tab_data.common.internal_command;
-    container({
+    Container::new({
         Scroll::new(
             dyn_stack(
                 move || main_split.diagnostics.get(),
@@ -88,10 +86,10 @@ fn file_view(
     internal_command: Listener<InternalCommand>,
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
-    let collapsed = create_rw_signal(false);
+    let collapsed = RwSignal::new(false);
 
-    let diagnostics = create_rw_signal(imbl::Vector::new());
-    create_effect(move |_| {
+    let diagnostics = RwSignal::new(imbl::Vector::new());
+    Effect::new(move |_| {
         let span = diagnostic_data.diagnostics_span.get();
         let d = if !span.is_empty() {
             span.iter()
@@ -160,17 +158,17 @@ fn file_view(
         .unwrap_or("")
         .to_string();
 
-    stack((
-        stack((
-            container(
-                stack((
-                    label(move || file_name.clone()).style(|s| {
+    Stack::new((
+        Stack::new((
+            Container::new(
+                Stack::new((
+                    Label::new(file_name).style(|s| {
                         s.margin_right(6.0)
                             .max_width_pct(100.0)
                             .text_ellipsis()
                             .selectable(false)
                     }),
-                    label(move || folder.clone()).style(move |s| {
+                    Label::new(folder).style(move |s| {
                         s.color(config.get().color(LapceColor::EDITOR_DIM))
                             .min_width(0.0)
                             .text_ellipsis()
@@ -179,7 +177,7 @@ fn file_view(
                 ))
                 .style(move |s| s.width_pct(100.0).min_width(0.0)),
             )
-            .on_click_stop(move |_| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 collapsed.update(|collapsed| *collapsed = !*collapsed);
             })
             .style(move |s| {
@@ -194,7 +192,7 @@ fn file_view(
                         )
                     })
             }),
-            stack((
+            Stack::new((
                 svg(move || {
                     config.get().ui_svg(if collapsed.get() {
                         LapceIcons::ITEM_CLOSED
@@ -217,7 +215,7 @@ fn file_view(
                         .size(size, size)
                         .apply_opt(color, Style::color)
                 }),
-                label(|| " ".to_string()).style(move |s| s.selectable(false)),
+                Label::new(" ").style(move |s| s.selectable(false)),
             ))
             .style(|s| s.absolute().items_center().margin_left(10.0)),
         ))
@@ -273,10 +271,10 @@ fn item_view(
         ignore_unconfirmed: false,
         same_editor_tab: false,
     };
-    stack((
-        container({
-            stack((
-                label(move || d.diagnostic.message.clone()).style(move |s| {
+    Stack::new((
+        Container::new({
+            Stack::new((
+                Label::new(d.diagnostic.message).style(move |s| {
                     s.width_pct(100.0)
                         .min_width(0.0)
                         .padding_left(
@@ -284,13 +282,13 @@ fn item_view(
                         )
                         .padding_right(10.0)
                 }),
-                stack((
+                Stack::new((
                     svg(move || config.get().ui_svg(icon)).style(move |s| {
                         let config = config.get();
                         let size = config.ui.icon_size() as f32;
                         s.size(size, size).color(icon_color())
                     }),
-                    label(|| " ".to_string()).style(move |s| s.selectable(false)),
+                    Label::new(" ").style(move |s| s.selectable(false)),
                 ))
                 .style(move |s| {
                     s.absolute().items_center().margin_left(
@@ -306,7 +304,7 @@ fn item_view(
                 })
             })
         })
-        .on_click_stop(move |_| {
+        .on_event_stop(EventListener::Click, move |_, _| {
             internal_command.send(InternalCommand::JumpToLocation {
                 location: location.clone(),
             });
@@ -323,7 +321,7 @@ fn related_view(
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
     let is_empty = related.is_empty();
-    stack((
+    Stack::new((
         dyn_stack(
             move || related.clone(),
             |_| 0,
@@ -350,11 +348,11 @@ fn related_view(
                     same_editor_tab: false,
                 };
                 let message = format!("{path}{}", related.message);
-                container(
-                    label(move || message.clone())
+                Container::new(
+                    Label::new(message)
                         .style(move |s| s.width_pct(100.0).min_width(0.0)),
                 )
-                .on_click_stop(move |_| {
+                .on_event_stop(EventListener::Click, move |_, _| {
                     internal_command.send(InternalCommand::JumpToLocation {
                         location: location.clone(),
                     });
@@ -374,14 +372,14 @@ fn related_view(
             },
         )
         .style(|s| s.width_pct(100.0).min_width(0.0).flex_col()),
-        stack((
+        Stack::new((
             svg(move || config.get().ui_svg(LapceIcons::LINK)).style(move |s| {
                 let config = config.get();
                 let size = config.ui.icon_size() as f32;
                 s.size(size, size)
                     .color(config.color(LapceColor::EDITOR_DIM))
             }),
-            label(|| " ".to_string()).style(move |s| s.selectable(false)),
+            Label::new(" ").style(move |s| s.selectable(false)),
         ))
         .style(move |s| {
             s.absolute()

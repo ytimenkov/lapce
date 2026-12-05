@@ -2,10 +2,11 @@ use std::{ops::AddAssign, rc::Rc};
 
 use floem::{
     IntoView, View, ViewId,
+    event::listener as EventListener,
     reactive::{RwSignal, SignalGet, SignalUpdate, SignalWith},
     style::CursorStyle,
     views::{
-        Decorators, Scroll, VirtualVector, container, empty, label, stack, svg,
+        Container, Decorators, Empty, Label, Scroll, Stack, VirtualVector, svg,
         virtual_stack,
     },
 };
@@ -138,8 +139,8 @@ pub fn show_hierarchy_panel(
                 let data = rw_data.get_untracked();
                 let open = data.open;
                 let kind = data.item.kind;
-                stack((
-                    container(
+                Stack::new((
+                    Container::new(
                         svg(move || {
                             let config = config.get();
                             let svg_str = match open.get() {
@@ -156,9 +157,9 @@ pub fn show_hierarchy_panel(
                         })
                     )
                     .style(|s| s.padding(4.0).margin_left(6.0).margin_right(2.0))
-                    .on_click_stop({
+                    .on_event_stop(EventListener::Click, {
                         let window_tab_data = window_tab_data.clone();
-                        move |_x| {
+                        move |_,_| {
                             open.update(|x| {
                                 *x = !*x;
                             });
@@ -188,13 +189,13 @@ pub fn show_hierarchy_panel(
                         }),
                     data.item.name.clone().into_view(),
                     if data.item.detail.is_some() {
-                        label(move || {
+                        Label::new(
                             data.item.detail.clone().unwrap_or_default().replace('\n', "↵")
-                        }).style(move |s| s.margin_left(6.0)
+                        ).style(move |s| s.margin_left(6.0)
                                                 .color(config.get().color(LapceColor::EDITOR_DIM))
                         ).into_any()
                     } else {
-                        empty().into_any()
+                        Empty::new().into_any()
                     },
                 ))
                 .style(move |s| {
@@ -211,10 +212,10 @@ pub fn show_hierarchy_panel(
                             .cursor(CursorStyle::Pointer)
                         })
                 })
-                .on_click_stop({
+                .on_event_stop(EventListener::Click, {
                     let window_tab_data = window_tab_data.clone();
                     let data = rw_data;
-                    move |_| {
+                    move |_,_| {
                         if !rw_data.get_untracked().init {
                             window_tab_data.common.internal_command.send(
                                 InternalCommand::CallHierarchyIncoming { item_id: rw_data.get_untracked().view_id },

@@ -16,7 +16,7 @@ use std::{
 use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use floem::{
-    HasViewId, IntoView, View, ViewId,
+    HasViewId, IntoView, View,
     action::show_context_menu,
     context::LayoutChanged,
     event::{EventPropagation, listener as EventListener},
@@ -29,7 +29,7 @@ use floem::{
     prelude::SignalTrack,
     reactive::{
         Effect, Memo, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate,
-        SignalWith, SyncReadSignal, UpdaterEffect, create_rw_signal,
+        SignalWith, SyncReadSignal, UpdaterEffect,
     },
     receiver_signal::ChannelSignal,
     style::{
@@ -42,14 +42,14 @@ use floem::{
     },
     text::{Attrs, AttrsList, FontStyle, FontWeight},
     ui_events::pointer::{PointerButton, PointerButtonEvent},
-    unit::PxPctAuto,
+    unit::{Auto, LengthAuto},
     views::{
-        Decorators, Scroll, TextInput, VirtualVector, clip, container,
-        drag_resize_window_area, drag_window_area, dyn_stack,
+        Clip, Container, Decorators, Empty, Label, Scroll, Stack, TextInput,
+        VirtualVector, drag_resize_window_area, drag_window_area, dyn_stack,
         editor::{core::register::Clipboard, text::SystemClipboard},
-        empty, label, rich_text,
+        rich_text,
         scroll::{PropagatePointerWheel, ScrollChanged, VerticalScrollAsHorizontal},
-        stack, svg, tab, text, tooltip, virtual_stack,
+        svg, tab, tooltip, virtual_stack,
     },
     window::{ResizeDirection, WindowConfig, WindowId},
 };
@@ -506,17 +506,17 @@ impl AppData {
         let config = window_data.config;
         // The KeyDown and PointerDown event handlers both need ownership of a WindowData object.
         let key_down_window_data = window_data.clone();
-        let view = stack((
+        let view = Stack::new((
             workspace_tab_header(window_data.clone()),
             window(window_data.clone()),
-            stack((
-                drag_resize_window_area(ResizeDirection::West, empty()).style(|s| {
-                    s.absolute().width(4.0).height_full().pointer_events_auto()
-                }),
-                drag_resize_window_area(ResizeDirection::North, empty()).style(
+            Stack::new((
+                drag_resize_window_area(ResizeDirection::West, Empty::new()).style(
+                    |s| s.absolute().width(4.0).height_full().pointer_events_auto(),
+                ),
+                drag_resize_window_area(ResizeDirection::North, Empty::new()).style(
                     |s| s.absolute().width_full().height(4.0).pointer_events_auto(),
                 ),
-                drag_resize_window_area(ResizeDirection::East, empty()).style(
+                drag_resize_window_area(ResizeDirection::East, Empty::new()).style(
                     move |s| {
                         s.absolute()
                             .margin_left(window_size.get().width as f32 - 4.0)
@@ -525,7 +525,7 @@ impl AppData {
                             .pointer_events_auto()
                     },
                 ),
-                drag_resize_window_area(ResizeDirection::South, empty()).style(
+                drag_resize_window_area(ResizeDirection::South, Empty::new()).style(
                     move |s| {
                         s.absolute()
                             .margin_top(window_size.get().height as f32 - 4.0)
@@ -534,68 +534,64 @@ impl AppData {
                             .pointer_events_auto()
                     },
                 ),
-                drag_resize_window_area(ResizeDirection::NorthWest, empty()).style(
-                    |s| s.absolute().width(20.0).height(4.0).pointer_events_auto(),
-                ),
-                drag_resize_window_area(ResizeDirection::NorthWest, empty()).style(
-                    |s| s.absolute().width(4.0).height(20.0).pointer_events_auto(),
-                ),
-                drag_resize_window_area(ResizeDirection::NorthEast, empty()).style(
-                    move |s| {
+                drag_resize_window_area(ResizeDirection::NorthWest, Empty::new())
+                    .style(|s| {
+                        s.absolute().width(20.0).height(4.0).pointer_events_auto()
+                    }),
+                drag_resize_window_area(ResizeDirection::NorthWest, Empty::new())
+                    .style(|s| {
+                        s.absolute().width(4.0).height(20.0).pointer_events_auto()
+                    }),
+                drag_resize_window_area(ResizeDirection::NorthEast, Empty::new())
+                    .style(move |s| {
                         s.absolute()
                             .margin_left(window_size.get().width as f32 - 20.0)
                             .width(20.0)
                             .height(4.0)
                             .pointer_events_auto()
-                    },
-                ),
-                drag_resize_window_area(ResizeDirection::NorthEast, empty()).style(
-                    move |s| {
+                    }),
+                drag_resize_window_area(ResizeDirection::NorthEast, Empty::new())
+                    .style(move |s| {
                         s.absolute()
                             .margin_left(window_size.get().width as f32 - 4.0)
                             .width(4.0)
                             .height(20.0)
                             .pointer_events_auto()
-                    },
-                ),
-                drag_resize_window_area(ResizeDirection::SouthWest, empty()).style(
-                    move |s| {
+                    }),
+                drag_resize_window_area(ResizeDirection::SouthWest, Empty::new())
+                    .style(move |s| {
                         s.absolute()
                             .margin_top(window_size.get().height as f32 - 4.0)
                             .width(20.0)
                             .height(4.0)
                             .pointer_events_auto()
-                    },
-                ),
-                drag_resize_window_area(ResizeDirection::SouthWest, empty()).style(
-                    move |s| {
+                    }),
+                drag_resize_window_area(ResizeDirection::SouthWest, Empty::new())
+                    .style(move |s| {
                         s.absolute()
                             .margin_top(window_size.get().height as f32 - 20.0)
                             .width(4.0)
                             .height(20.0)
                             .pointer_events_auto()
-                    },
-                ),
-                drag_resize_window_area(ResizeDirection::SouthEast, empty()).style(
-                    move |s| {
+                    }),
+                drag_resize_window_area(ResizeDirection::SouthEast, Empty::new())
+                    .style(move |s| {
                         s.absolute()
                             .margin_left(window_size.get().width as f32 - 20.0)
                             .margin_top(window_size.get().height as f32 - 4.0)
                             .width(20.0)
                             .height(4.0)
                             .pointer_events_auto()
-                    },
-                ),
-                drag_resize_window_area(ResizeDirection::SouthEast, empty()).style(
-                    move |s| {
+                    }),
+                drag_resize_window_area(ResizeDirection::SouthEast, Empty::new())
+                    .style(move |s| {
                         s.absolute()
                             .margin_left(window_size.get().width as f32 - 4.0)
                             .margin_top(window_size.get().height as f32 - 20.0)
                             .width(4.0)
                             .height(20.0)
                             .pointer_events_auto()
-                    },
-                ),
+                    }),
             ))
             .debug_name("Drag Resize Areas")
             .style(move |s| {
@@ -616,8 +612,8 @@ impl AppData {
         view_id.request_focus();
 
         view.window_scale(move || window_scale.get())
-            .keyboard_navigable()
-            .on_event_stop(EventListener::KeyDown, move |cx, key_event| {
+            .style(|s| s.keyboard_navigable())
+            .on_event_stop(EventListener::KeyDown, move |_, key_event| {
                 if key_event.key
                     == floem::ui_events::keyboard::Key::Named(
                         floem::ui_events::keyboard::NamedKey::F12,
@@ -632,14 +628,14 @@ impl AppData {
             })
             .on_event_stop(EventListener::PointerDown, {
                 let window_data = window_data.clone();
-                move |cx, pointer_event| {
+                move |_, pointer_event| {
                     window_data.key_down(pointer_event);
                 }
             })
-            .on_event_stop(EventListener::WindowResized, move |cx, size| {
+            .on_event_stop(EventListener::WindowResized, move |_, size| {
                 window_size.set(*size);
             })
-            .on_event_stop(EventListener::WindowMoved, move |cx, point| {
+            .on_event_stop(EventListener::WindowMoved, move |_, point| {
                 position.set(*point);
             })
             .on_event_stop(EventListener::WindowGainedFocus, move |_, _| {
@@ -648,7 +644,7 @@ impl AppData {
             .on_event_stop(EventListener::WindowClosed, move |_, _| {
                 app_command.send(AppCommand::WindowClosed(window_id));
             })
-            .on_event_stop(EventListener::FileDragDrop, move |cx, file| {
+            .on_event_stop(EventListener::FileDragDrop, move |_, file| {
                 // Only single file allowed. Could be .first(), but behaviour is non-intuitive.
                 // Alternatively we can iterate over paths.
                 let [ref path] = *file.paths else {
@@ -734,7 +730,7 @@ fn editor_tab_header(
 
             use crate::config::ui::TabCloseButton;
 
-            let tab_icon = container({
+            let tab_icon = Container::new({
                 svg("")
                     .update_value(move || info.with(|info| info.icon.clone()))
                     .style(move |s| {
@@ -755,20 +751,22 @@ fn editor_tab_header(
             .style(|s| s.padding(4.));
 
             let tab_content = tooltip(
-                label(move || info.with(|info| info.name.clone())).style(move |s| {
-                    s.apply_if(
-                        !info
-                            .with(|info| info.confirmed)
-                            .map(|confirmed| confirmed.get())
-                            .unwrap_or(true),
-                        |s| s.font_style(FontStyle::Italic),
-                    )
-                    .selectable(false)
-                }),
+                Label::derived(move || info.with(|info| info.name.clone())).style(
+                    move |s| {
+                        s.apply_if(
+                            !info
+                                .with(|info| info.confirmed)
+                                .map(|confirmed| confirmed.get())
+                                .unwrap_or(true),
+                            |s| s.font_style(FontStyle::Italic),
+                        )
+                        .selectable(false)
+                    },
+                ),
                 move || {
                     tooltip_tip(
                         config,
-                        text(info.with(|info| {
+                        Label::new(info.with(|info| {
                             info.path
                                 .clone()
                                 .map(|path| path.display().to_string())
@@ -807,7 +805,7 @@ fn editor_tab_header(
                 hovered.set(false);
             });
 
-            stack((
+            Stack::new((
                 tab_icon.style(move |s| {
                     let tab_close_button = config.get().ui.tab_close_button;
                     s.apply_if(tab_close_button == TabCloseButton::Left, |s| {
@@ -873,9 +871,9 @@ fn editor_tab_header(
 
         let header_content_size = RwSignal::new(Size::ZERO);
         let drag_over_left: RwSignal<Option<bool>> = RwSignal::new(None);
-        stack((
+        Stack::new((
             child_view
-                .on_double_click_stop(move |_| {
+                .on_event_stop(EventListener::DoubleClick, move |_, _| {
                     if let Some(confirmed) = confirmed {
                         confirmed.set(true);
                     }
@@ -939,7 +937,7 @@ fn editor_tab_header(
                         .border_color(config.color(LapceColor::LAPCE_BORDER))
                 })
                 .style(|s| s.align_items(AlignItems::Center).flex_grow(1.0f32)),
-            empty()
+            Empty::new()
                 .style(move |s| {
                     s.size_full()
                         .border_bottom(if editor_tab_active.get() == i.get() {
@@ -960,7 +958,7 @@ fn editor_tab_header(
                         .pointer_events_none()
                 })
                 .debug_name("Drop Indicator"),
-            empty()
+            Empty::new()
                 .style(move |s| {
                     let i = i.get();
                     let drag_over_left = drag_over_left.get();
@@ -1043,11 +1041,11 @@ fn editor_tab_header(
 
     let content_size = RwSignal::new(Size::ZERO);
     let scroll_offset = RwSignal::new(Vec2::ZERO);
-    stack((
-        stack({
+    Stack::new((
+        Stack::new({
             let size = RwSignal::new(Size::ZERO);
             (
-                clip(empty().style(move |s| {
+                Clip::new(Empty::new().style(move |s| {
                     let config = config.get();
                     s.absolute()
                         .height_full()
@@ -1065,7 +1063,7 @@ fn editor_tab_header(
                         .height_full()
                         .apply_if(scroll_offset.x == 0.0, |s| s.hide())
                 }),
-                stack((
+                Stack::new((
                     clickable_icon(
                         || LapceIcons::TAB_PREVIOUS,
                         move || {
@@ -1102,7 +1100,7 @@ fn editor_tab_header(
             )
         })
         .style(|s| s.flex_shrink(0f32)),
-        container(
+        Container::new(
             Scroll::new({
                 dyn_stack(items, key, view_fn)
                     .on_event_stop(
@@ -1140,11 +1138,11 @@ fn editor_tab_header(
                 .min_width(10.)
         })
         .debug_name("Tab scroll"),
-        stack({
+        Stack::new({
             let size = RwSignal::new(Size::ZERO);
             (
-                clip({
-                    empty().style(move |s| {
+                Clip::new({
+                    Empty::new().style(move |s| {
                         let config = config.get();
                         s.absolute()
                             .height_full()
@@ -1168,7 +1166,7 @@ fn editor_tab_header(
                             s.hide()
                         })
                 }),
-                stack((
+                Stack::new((
                     clickable_icon(
                         || LapceIcons::SPLIT_HORIZONTAL,
                         move || {
@@ -1216,7 +1214,7 @@ fn editor_tab_header(
             let scroll_offset = scroll_offset.get();
             s.height_full()
                 .flex_shrink(0f32)
-                .margin_left(PxPctAuto::Auto)
+                .margin_left(Auto)
                 .apply_if(scroll_offset.x < content_size.width, |s| {
                     s.margin_left(0.)
                 })
@@ -1294,7 +1292,7 @@ fn editor_tab_content(
                     )
                     .into_any()
                 } else {
-                    text("empty editor").into_any()
+                    Label::new("empty editor").into_any()
                 }
             }
             EditorTabChild::DiffEditor(diff_editor_id) => {
@@ -1347,8 +1345,8 @@ fn editor_tab_content(
                     });
                     let left_editor = RwSignal::new(diff_editor_data.left.clone());
                     let right_editor = RwSignal::new(diff_editor_data.right.clone());
-                    stack((
-                        container(
+                    Stack::new((
+                        Container::new(
                             editor_container_view(
                                 window_tab_data.clone(),
                                 workspace.clone(),
@@ -1376,7 +1374,7 @@ fn editor_tab_content(
                                     config.get().color(LapceColor::LAPCE_BORDER),
                                 )
                         }),
-                        container(
+                        Container::new(
                             editor_container_view(
                                 window_tab_data.clone(),
                                 workspace.clone(),
@@ -1409,7 +1407,7 @@ fn editor_tab_content(
                     })
                     .into_any()
                 } else {
-                    text("empty diff editor").into_any()
+                    Label::new("empty diff editor").into_any()
                 }
             }
             EditorTabChild::Settings(_) => {
@@ -1458,21 +1456,21 @@ fn editor_tab(
     let internal_command = main_split.common.internal_command;
     let tab_size = RwSignal::new(Size::ZERO);
     let drag_over: RwSignal<Option<DragOverPosition>> = RwSignal::new(None);
-    stack((
+    Stack::new((
         editor_tab_header(
             window_tab_data.clone(),
             active_editor_tab,
             editor_tab,
             dragging,
         ),
-        stack((
+        Stack::new((
             editor_tab_content(
                 window_tab_data.clone(),
                 plugin.clone(),
                 active_editor_tab,
                 editor_tab,
             ),
-            empty()
+            Empty::new()
                 .style(move |s| {
                     let pos = drag_over.get();
                     let width = match pos {
@@ -1528,7 +1526,7 @@ fn editor_tab(
                         )
                 })
                 .debug_name("Drag Over Handle"),
-            empty()
+            Empty::new()
                 .on_event_stop(EventListener::DragTargetEnter, move |_, event| {
                     if dragging.with_untracked(|dragging| dragging.is_some()) {
                         let size = tab_size.get_untracked();
@@ -1712,17 +1710,11 @@ fn split_resize_border(
         },
         |(index, (_, content))| (*index, content.id()),
         move |(index, (_, content))| {
-            let drag_start: RwSignal<Option<_>> = create_rw_signal(None);
-            let view = empty();
-            let view_id = view.id();
+            let drag_start = RwSignal::new(None);
+            let view = Empty::new();
             view.on_event_stop(
                 EventListener::PointerDown,
-                move |cx,
-                      PointerButtonEvent {
-                          button,
-                          pointer,
-                          state,
-                      }| {
+                move |cx, PointerButtonEvent { pointer, state, .. }| {
                     if let Some(pointer_id) = pointer.pointer_id {
                         cx.request_pointer_capture(pointer_id);
                     }
@@ -1799,12 +1791,12 @@ fn split_resize_border(
                         style.margin_top(rect.y0 as f32 - 0.0)
                     })
                     .width(match direction {
-                        SplitDirection::Vertical => PxPctAuto::Px(4.0),
-                        SplitDirection::Horizontal => PxPctAuto::Pct(100.0),
+                        SplitDirection::Vertical => LengthAuto::Pt(4.0),
+                        SplitDirection::Horizontal => LengthAuto::Pct(100.0),
                     })
                     .height(match direction {
-                        SplitDirection::Vertical => PxPctAuto::Pct(100.0),
-                        SplitDirection::Horizontal => PxPctAuto::Px(4.0),
+                        SplitDirection::Vertical => LengthAuto::Pct(100.0),
+                        SplitDirection::Horizontal => LengthAuto::Pt(4.0),
                     })
                     .flex_direction(match direction {
                         SplitDirection::Vertical => FlexDirection::Row,
@@ -1847,15 +1839,15 @@ fn split_border(
         move || split.get().children.into_iter().skip(1),
         |(_, content)| content.id(),
         move |(_, content)| {
-            container(empty().style(move |s| {
+            Container::new(Empty::new().style(move |s| {
                 let direction = direction();
                 s.width(match direction {
-                    SplitDirection::Vertical => PxPctAuto::Px(1.0),
-                    SplitDirection::Horizontal => PxPctAuto::Pct(100.0),
+                    SplitDirection::Vertical => LengthAuto::Pt(1.0),
+                    SplitDirection::Horizontal => LengthAuto::Pct(100.0),
                 })
                 .height(match direction {
-                    SplitDirection::Vertical => PxPctAuto::Pct(100.0),
-                    SplitDirection::Horizontal => PxPctAuto::Px(1.0),
+                    SplitDirection::Vertical => LengthAuto::Pct(100.0),
+                    SplitDirection::Horizontal => LengthAuto::Pt(1.0),
                 })
                 .background(config.get().color(LapceColor::LAPCE_BORDER))
             }))
@@ -1889,12 +1881,12 @@ fn split_border(
                         style.margin_top(rect.y0 as f32 - 2.0)
                     })
                     .width(match direction {
-                        SplitDirection::Vertical => PxPctAuto::Px(4.0),
-                        SplitDirection::Horizontal => PxPctAuto::Pct(100.0),
+                        SplitDirection::Vertical => LengthAuto::Pt(4.0),
+                        SplitDirection::Horizontal => LengthAuto::Pct(100.0),
                     })
                     .height(match direction {
-                        SplitDirection::Vertical => PxPctAuto::Pct(100.0),
-                        SplitDirection::Horizontal => PxPctAuto::Px(4.0),
+                        SplitDirection::Vertical => LengthAuto::Pct(100.0),
+                        SplitDirection::Horizontal => LengthAuto::Pt(4.0),
                     })
                     .flex_direction(match direction {
                         SplitDirection::Vertical => FlexDirection::Row,
@@ -1952,7 +1944,7 @@ fn split_list(
                         )
                         .into_any()
                     } else {
-                        text("empty editor tab").into_any()
+                        Label::new("empty editor tab").into_any()
                     }
                 }
                 SplitContent::Split(split_id) => {
@@ -1967,12 +1959,11 @@ fn split_list(
                         )
                         .into_any()
                     } else {
-                        text("empty split").into_any()
+                        Label::new("empty split").into_any()
                     }
                 }
             };
             let local_main_split = main_split.clone();
-            let local_local_main_split = main_split.clone();
             child
                 .on_event_stop(
                     LayoutChanged::listener(),
@@ -2004,8 +1995,8 @@ fn split_list(
                 .style(move |s| s.flex_grow(split_size.get() as f32).flex_basis(0.0))
         }
     };
-    container(
-        stack((
+    Container::new(
+        Stack::new((
             dyn_stack(items, key, view_fn).style(move |s| {
                 s.flex_direction(match direction() {
                     SplitDirection::Vertical => FlexDirection::Row,
@@ -2041,8 +2032,7 @@ fn main_split(window_tab_data: Rc<WindowTabData>) -> impl View {
     let config = window_tab_data.main_split.common.config;
     let panel = window_tab_data.panel.clone();
     let plugin = window_tab_data.plugin.clone();
-    let dragging: RwSignal<Option<(RwSignal<usize>, EditorTabId)>> =
-        create_rw_signal(None);
+    let dragging = RwSignal::new(None);
     split_list(
         root_split,
         window_tab_data.clone(),
@@ -2106,43 +2096,44 @@ pub fn clickable_icon_base(
     disabled_fn: impl Fn() -> bool + 'static + Copy,
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
-    let view = container(
-        svg(move || config.get().ui_svg(icon()))
-            .style(move |s| {
-                let config = config.get();
-                let size = config.ui.icon_size() as f32;
-                s.size(size, size)
-                    .color(config.color(LapceColor::LAPCE_ICON_ACTIVE))
-                    .disabled(|s| {
-                        s.color(config.color(LapceColor::LAPCE_ICON_INACTIVE))
-                            .cursor(CursorStyle::Default)
-                    })
-            })
-            .disabled(disabled_fn),
-    )
-    .disabled(disabled_fn)
-    .style(move |s| {
-        let config = config.get();
-        s.padding(4.0)
-            .border_radius(6.0)
-            .border(1.0)
-            .border_color(Color::TRANSPARENT)
-            .apply_if(active_fn(), |s| {
-                s.border_color(config.color(LapceColor::EDITOR_CARET))
-            })
-            .hover(|s| {
-                s.cursor(CursorStyle::Pointer)
-                    .background(config.color(LapceColor::PANEL_HOVERED_BACKGROUND))
-            })
-            .active(|s| {
-                s.background(
-                    config.color(LapceColor::PANEL_HOVERED_ACTIVE_BACKGROUND),
-                )
-            })
-    });
+    // TODO: 1 Disabled seems to be false always, there are no calls with function.
+    //   2. Shouldn't disabled propagate from parent contianer to child svg?
+    let view =
+        Container::new(svg(move || config.get().ui_svg(icon())).style(move |s| {
+            let config = config.get();
+            let size = config.ui.icon_size() as f32;
+            s.size(size, size)
+                .color(config.color(LapceColor::LAPCE_ICON_ACTIVE))
+                .disabled(|s| {
+                    s.color(config.color(LapceColor::LAPCE_ICON_INACTIVE))
+                        .cursor(CursorStyle::Default)
+                })
+                .set_disabled(disabled_fn())
+        }))
+        .style(move |s| {
+            let config = config.get();
+            s.padding(4.0)
+                .border_radius(6.0)
+                .border(1.0)
+                .border_color(Color::TRANSPARENT)
+                .apply_if(active_fn(), |s| {
+                    s.border_color(config.color(LapceColor::EDITOR_CARET))
+                })
+                .hover(|s| {
+                    s.cursor(CursorStyle::Pointer).background(
+                        config.color(LapceColor::PANEL_HOVERED_BACKGROUND),
+                    )
+                })
+                .active(|s| {
+                    s.background(
+                        config.color(LapceColor::PANEL_HOVERED_ACTIVE_BACKGROUND),
+                    )
+                })
+                .set_disabled(disabled_fn())
+        });
 
     if let Some(on_click) = on_click {
-        view.on_click_stop(move |_| {
+        view.on_event_stop(EventListener::Click, move |_, _| {
             on_click();
         })
     } else {
@@ -2162,7 +2153,7 @@ pub fn tooltip_label<S: std::fmt::Display + 'static, V: View + 'static>(
     tooltip(child, move || {
         tooltip_tip(
             config,
-            label(text.clone()).style(move |s| s.selectable(false)),
+            Label::new(text()).style(move |s| s.selectable(false)),
         )
     })
 }
@@ -2171,7 +2162,7 @@ fn tooltip_tip<V: View + 'static>(
     config: ReadSignal<Arc<LapceConfig>>,
     child: V,
 ) -> impl IntoView {
-    container(child).style(move |s| {
+    Container::new(child).style(move |s| {
         let config = config.get();
         s.padding_horiz(10.0)
             .padding_vert(5.0)
@@ -2192,11 +2183,11 @@ fn tooltip_tip<V: View + 'static>(
 fn workbench(window_tab_data: Rc<WindowTabData>) -> impl View {
     let workbench_size = window_tab_data.common.workbench_size;
     let main_split_width = window_tab_data.main_split.width;
-    stack((
+    Stack::new((
         panel_container_view(window_tab_data.clone(), PanelContainerPosition::Left),
         {
             let window_tab_data = window_tab_data.clone();
-            stack((
+            Stack::new((
                 main_split(window_tab_data.clone()),
                 panel_container_view(
                     window_tab_data,
@@ -2281,8 +2272,8 @@ fn palette_item(
 
             let path = path.to_path_buf();
             let style_path = path.clone();
-            container(
-                stack((
+            Container::new(
+                Stack::new((
                     svg(move || config.get().file_svg(&path).0).style(move |s| {
                         let config = config.get();
                         let size = config.ui.icon_size() as f32;
@@ -2345,8 +2336,8 @@ fn palette_item(
                     }
                 })
                 .collect();
-            container(
-                stack((
+            Container::new(
+                Stack::new((
                     svg(move || {
                         let config = config.get();
                         config
@@ -2426,8 +2417,8 @@ fn palette_item(
                     }
                 })
                 .collect();
-            container(
-                stack((
+            Container::new(
+                Stack::new((
                     svg(move || {
                         let config = config.get();
                         config
@@ -2497,8 +2488,8 @@ fn palette_item(
                     }
                 })
                 .collect();
-            container(
-                stack((
+            Container::new(
+                Stack::new((
                     svg(move || {
                         let config = config.get();
                         match mode {
@@ -2552,8 +2543,8 @@ fn palette_item(
             } else {
                 vec![]
             };
-            container(
-                stack((
+            Container::new(
+                Stack::new((
                     focus_text(
                         move || text.clone(),
                         move || indices.clone(),
@@ -2565,11 +2556,11 @@ fn palette_item(
                             .align_items(AlignItems::Center)
                             .height(text_height)
                     }),
-                    stack((dyn_stack(
+                    Stack::new((dyn_stack(
                         move || keys.clone(),
                         |k| k.clone(),
                         move |key| {
-                            label(move || key.clone()).style(move |s| {
+                            Label::new(key).style(move |s| {
                                 s.padding_horiz(5.0)
                                     .padding_vert(1.0)
                                     .margin_right(5.0)
@@ -2597,7 +2588,7 @@ fn palette_item(
         | PaletteItemContent::IconTheme { .. } => {
             let text = item.filter_text;
             let indices = item.indices;
-            container(
+            Container::new(
                 focus_text(
                     move || text.clone(),
                     move || indices.clone(),
@@ -2622,8 +2613,8 @@ fn palette_item(
                 }),
                 Some(config.get().color(LapceColor::LAPCE_ICON_ACTIVE)),
             );
-            container(
-                stack((
+            Container::new(
+                Stack::new((
                     svg(move || svg_path.clone()).style(move |s| {
                         let config = config.get();
                         let size = config.ui.icon_size() as f32;
@@ -2654,8 +2645,8 @@ fn palette_item(
                 Some(config.get().color(LapceColor::LAPCE_ICON_ACTIVE)),
             );
 
-            container(
-                stack((
+            Container::new(
+                Stack::new((
                     svg(move || svg_path.clone()).style(move |s| {
                         let config = config.get();
                         let size = config.ui.icon_size() as f32;
@@ -2681,7 +2672,7 @@ fn palette_item(
         PaletteItemContent::WslHost { .. } => {
             let text = item.filter_text;
             let indices = item.indices;
-            container(
+            Container::new(
                 focus_text(
                     move || text.clone(),
                     move || indices.clone(),
@@ -2791,7 +2782,7 @@ fn palette_content(
     let input = window_tab_data.palette.input.read_only();
     let palette_item_height = 25.0;
     let workspace = window_tab_data.workspace.clone();
-    stack((
+    Stack::new((
         Scroll::new({
             let workspace = workspace.clone();
             virtual_stack(
@@ -2814,7 +2805,7 @@ fn palette_content(
                             .and_then(|kind| keymaps.get(kind.str()))
                             .and_then(|maps| maps.first())
                     };
-                    container(palette_item(
+                    Container::new(palette_item(
                         workspace,
                         i,
                         item,
@@ -2823,7 +2814,7 @@ fn palette_content(
                         config,
                         keymap,
                     ))
-                    .on_click_stop(move |_| {
+                    .on_event_stop(EventListener::Click, move |_, _| {
                         clicked_index.set(Some(i));
                     })
                     .style(move |s| {
@@ -2853,7 +2844,7 @@ fn palette_content(
                 .min_height(0.0)
                 .set(PropagatePointerWheel, false)
         }),
-        text("No matching results").style(move |s| {
+        Label::new("No matching results").style(move |s| {
             s.display(if items.with(|items| items.is_empty()) {
                 Display::Flex
             } else {
@@ -2880,9 +2871,9 @@ fn palette_preview(window_tab_data: Rc<WindowTabData>) -> impl View {
     let preview_editor = palette_data.preview_editor;
     let has_preview = palette_data.has_preview;
     let config = palette_data.common.config;
-    let preview_editor = create_rw_signal(preview_editor);
-    container(
-        container(editor_container_view(
+    let preview_editor = RwSignal::new(preview_editor);
+    Container::new(
+        Container::new(editor_container_view(
             window_tab_data,
             workspace,
             |_tracked: bool| true,
@@ -2913,8 +2904,8 @@ fn palette(window_tab_data: Rc<WindowTabData>) -> impl View {
     let palette_kind = palette_data.kind.read_only();
     let config = palette_data.common.config;
     let has_preview = palette_data.has_preview.read_only();
-    container(
-        stack((
+    Container::new(
+        Stack::new((
             palette_input(window_tab_data.clone()),
             palette_content(window_tab_data.clone(), layout_rect),
             palette_preview(window_tab_data.clone()),
@@ -2925,14 +2916,14 @@ fn palette(window_tab_data: Rc<WindowTabData>) -> impl View {
             s.width(config.ui.palette_width() as f64)
                 .max_width_full()
                 .max_height(if has_preview.get() {
-                    PxPctAuto::Auto
+                    LengthAuto::Auto
                 } else {
-                    PxPctAuto::Pct(100.0)
+                    LengthAuto::Pct(100.0)
                 })
                 .height(if has_preview.get() {
-                    PxPctAuto::Px(layout_rect.get().height() - 10.0)
+                    LengthAuto::Pt(layout_rect.get().height() - 10.0)
                 } else {
-                    PxPctAuto::Auto
+                    LengthAuto::Auto
                 })
                 .margin_top(4.0)
                 .border(1.0)
@@ -2964,7 +2955,7 @@ fn window_message_view(
 ) -> impl View {
     let view_fn =
         move |(i, (title, message)): (usize, (String, ShowMessageParams))| {
-            stack((
+            Stack::new((
                 svg(move || {
                     if let MessageType::ERROR = message.typ {
                         config.get().ui_svg(LapceIcons::ERROR)
@@ -2986,13 +2977,13 @@ fn window_message_view(
                         .margin_top(4.0)
                         .color(color)
                 }),
-                stack((
-                    text(title.clone()).style(|s| {
+                Stack::new((
+                    Label::new(title.clone()).style(|s| {
                         s.min_width(0.0)
                             .line_height(1.8)
                             .font_weight(FontWeight::BOLD)
                     }),
-                    text(message.message.clone()).style(|s| {
+                    Label::new(message.message.clone()).style(|s| {
                         s.min_width(0.0).line_height(1.8).margin_top(5.0)
                     }),
                 ))
@@ -3016,14 +3007,14 @@ fn window_message_view(
                 )
                 .style(|s| s.margin_left(6.0)),
             ))
-            .on_double_click_stop(move |_| {
+            .on_event_stop(EventListener::DoubleClick, move |_, _| {
                 messages.update(|messages| {
                     messages.remove(i);
                 });
             })
-            .on_secondary_click_stop({
+            .on_event_stop(EventListener::SecondaryClick, {
                 let message = message.message.clone();
-                move |_| {
+                move |_, _| {
                     let mut clipboard = SystemClipboard::new();
                     if !message.is_empty() {
                         clipboard.put_string(&message);
@@ -3045,9 +3036,9 @@ fn window_message_view(
         };
 
     let id = AtomicU64::new(0);
-    container(
-        container(
-            container(
+    Container::new(
+        Container::new(
+            Container::new(
                 Scroll::new(
                     dyn_stack(
                         move || messages.get().into_iter().enumerate(),
@@ -3138,7 +3129,7 @@ fn hover(window_tab_data: Rc<WindowTabData>) -> impl View {
             move || hover_data.content.get(),
             move |_| id.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             move |content| match content {
-                MarkdownContent::Text(text_layout) => container(
+                MarkdownContent::Text(text_layout) => Container::new(
                     // TODO: Markdown rendering needs to be reworked
                     {
                         let text = text_layout.text().to_string();
@@ -3149,13 +3140,15 @@ fn hover(window_tab_data: Rc<WindowTabData>) -> impl View {
                     .style(|s| s.max_width(600.0)),
                 )
                 .style(|s| s.max_width_full()),
-                MarkdownContent::Image { .. } => container(empty()),
-                MarkdownContent::Separator => container(empty().style(move |s| {
-                    s.width_full()
-                        .margin_vert(5.0)
-                        .height(1.0)
-                        .background(config.get().color(LapceColor::LAPCE_BORDER))
-                })),
+                MarkdownContent::Image { .. } => Container::new(Empty::new()),
+                MarkdownContent::Separator => {
+                    Container::new(Empty::new().style(move |s| {
+                        s.width_full()
+                            .margin_vert(5.0)
+                            .height(1.0)
+                            .background(config.get().color(LapceColor::LAPCE_BORDER))
+                    }))
+                }
             },
         )
         .style(|s| s.flex_col().padding_horiz(10.0).padding_vert(5.0)),
@@ -3205,9 +3198,9 @@ fn completion(window_tab_data: Rc<WindowTabData>) -> impl View {
             move || completion_data.with(|c| VectorItems(c.filtered_items.clone())),
             move |(i, _item)| (request_id(), *i),
             move |(i, item)| {
-                stack((
-                    container(
-                        text(
+                Stack::new((
+                    Container::new(
+                        Label::new(
                             item.item.kind.map(completion_kind_to_str).unwrap_or(""),
                         )
                         .style(move |s| {
@@ -3241,7 +3234,7 @@ fn completion(window_tab_data: Rc<WindowTabData>) -> impl View {
                         move || item.indices.clone(),
                         move || config.get().color(LapceColor::EDITOR_FOCUS),
                     )
-                    .on_click_stop(move |_| {
+                    .on_event_stop(EventListener::Click, move |_, _| {
                         active.set(i);
                         if let Some(editor) = active_editor.get_untracked() {
                             editor.select_completion();
@@ -3322,7 +3315,7 @@ fn code_action(window_tab_data: Rc<WindowTabData>) -> impl View {
     let request_id =
         move || code_action.with_untracked(|code_action| code_action.request_id);
     Scroll::new(
-        container(
+        Container::new(
             dyn_stack(
                 move || {
                     code_action.with(|code_action| {
@@ -3331,11 +3324,11 @@ fn code_action(window_tab_data: Rc<WindowTabData>) -> impl View {
                 },
                 move |(i, _item)| (request_id(), *i),
                 move |(i, item)| {
-                    container(
-                        text(item.title().replace('\n', " "))
+                    Container::new(
+                        Label::new(item.title().replace('\n', " "))
                             .style(|s| s.text_ellipsis().min_width(0.0)),
                     )
-                    .on_click_stop(move |_| {
+                    .on_event_stop(EventListener::Click, move |_, _| {
                         let code_action = code_action.get_untracked();
                         code_action.active.set(i);
                         code_action.select();
@@ -3410,8 +3403,8 @@ fn rename(window_tab_data: Rc<WindowTabData>) -> impl View {
     let layout_rect = window_tab_data.rename.layout_rect;
     let config = window_tab_data.common.config;
 
-    container(
-        container(
+    Container::new(
+        Container::new(
             TextInputBuilder::new()
                 .is_focused(move || active.get())
                 .build_editor(editor)
@@ -3458,8 +3451,8 @@ fn window_tab(window_tab_data: Rc<WindowTabData>) -> impl View {
     let hover_active = window_tab_data.common.hover.active;
     let status_height = window_tab_data.status_height;
 
-    let view = stack((
-        stack((
+    let view = Stack::new((
+        Stack::new((
             title(window_tab_data.clone()),
             workbench(window_tab_data.clone()),
             status(
@@ -3536,9 +3529,9 @@ fn workspace_tab_header(window_data: WindowData) -> impl View {
     let active = window_data.active;
     let config = window_data.config;
     let window_tab_header_height = window_data.common.window_tab_header_height;
-    let available_width = create_rw_signal(0.0);
-    let add_icon_width = create_rw_signal(0.0);
-    let window_control_width = create_rw_signal(0.0);
+    let available_width = RwSignal::new(0.0);
+    let add_icon_width = RwSignal::new(0.0);
+    let window_control_width = RwSignal::new(0.0);
     let window_maximized = window_data.common.window_maximized;
     let num_window_tabs = window_data.num_window_tabs;
     let window_command = window_data.common.window_command;
@@ -3565,15 +3558,15 @@ fn workspace_tab_header(window_data: WindowData) -> impl View {
     });
 
     let local_window_data = window_data.clone();
-    let dragging_index: RwSignal<Option<RwSignal<usize>>> = create_rw_signal(None);
+    let dragging_index: RwSignal<Option<RwSignal<usize>>> = RwSignal::new(None);
     let view_fn = move |(index, tab): (RwSignal<usize>, Rc<WindowTabData>)| {
-        let drag_over_left = create_rw_signal(None);
+        let drag_over_left = RwSignal::new(None);
         let window_data = local_window_data.clone();
-        stack((
-            container({
-                stack((
-                    stack((
-                        text(
+        Stack::new((
+            Container::new({
+                Stack::new((
+                    Stack::new((
+                        Label::new(
                             workspace_title(&tab.workspace)
                                 .unwrap_or_else(|| String::from("New Tab")),
                         )
@@ -3651,7 +3644,7 @@ fn workspace_tab_header(window_data: WindowData) -> impl View {
                                 |s| s.border_left(1.0),
                             )
                     }),
-                    container(empty().style(move |s| {
+                    Container::new(Empty::new().style(move |s| {
                         s.size_full()
                             .apply_if(active.get() == index.get(), |s| {
                                 s.border_bottom(2.0)
@@ -3694,11 +3687,11 @@ fn workspace_tab_header(window_data: WindowData) -> impl View {
                             .multiply_alpha(0.7),
                     )
             })
-            .on_click_stop(move |_| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 active.set(index.get_untracked());
             })
             .style(move |s| s.size_full()),
-            empty().style(move |s| {
+            Empty::new().style(move |s| {
                 let index = index.get();
                 s.absolute()
                     .margin_left(if index == 0 { 0.0 } else { -2.0 })
@@ -3723,8 +3716,8 @@ fn workspace_tab_header(window_data: WindowData) -> impl View {
         .style(move |s| s.height_full().width(tab_width.get() as f32))
     };
 
-    stack((
-        empty().style(move |s| {
+    Stack::new((
+        Empty::new().style(move |s| {
             let is_macos = cfg!(target_os = "macos");
             s.min_width(75.0)
                 .width(75.0)
@@ -3744,7 +3737,7 @@ fn workspace_tab_header(window_data: WindowData) -> impl View {
             view_fn,
         )
         .style(|s| s.height_full()),
-        container(clickable_icon(
+        Container::new(clickable_icon(
             || LapceIcons::ADD,
             move || {
                 window_data.run_window_command(WindowCommand::NewWorkspaceTab {
@@ -3772,7 +3765,7 @@ fn workspace_tab_header(window_data: WindowData) -> impl View {
                 .padding_right(10.0)
                 .items_center()
         }),
-        drag_window_area(empty())
+        drag_window_area(Empty::new())
             .style(|s| s.height_full().flex_basis(0.0).flex_grow(1.0f32)),
         window_controls_view(
             window_command,
@@ -3826,7 +3819,7 @@ fn window(window_data: WindowData) -> impl View {
     let key = |(_, window_tab): &(RwSignal<usize>, Rc<WindowTabData>)| {
         window_tab.window_tab_id
     };
-    let window_focus = create_rw_signal(false);
+    let window_focus = RwSignal::new(false);
     let ime_enabled = window_data.ime_enabled;
     let window_maximized = window_data.common.window_maximized;
 
@@ -4336,7 +4329,7 @@ pub fn window_menu(
     workbench_command: Listener<LapceWorkbenchCommand>,
 ) -> Menu {
     Menu::new()
-        .submenu("Lapce", |mut m| {
+        .submenu("Lapce", |m| {
             let mut m = m
                 .item("About Lapce", move |i| {
                     i.action(move || {
@@ -4344,7 +4337,7 @@ pub fn window_menu(
                     })
                 })
                 .separator()
-                .submenu("Settings...", |mut m| {
+                .submenu("Settings...", |m| {
                     m.item("Open Settings", move |i| {
                         i.action(move || {
                             workbench_command

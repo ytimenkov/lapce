@@ -2,16 +2,13 @@ use std::{rc::Rc, sync::Arc};
 
 use floem::{
     View,
-    event::Event,
-    prelude::listener as EventListener,
+    event::listener as EventListener,
     reactive::{
-        Memo, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith,
-        create_effect, create_memo, create_rw_signal,
+        Effect, Memo, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate,
+        SignalWith,
     },
     style::CursorStyle,
-    views::{
-        Decorators, Scroll, container, dyn_stack, label, stack, text, virtual_stack,
-    },
+    views::{Container, Decorators, Label, Scroll, Stack, dyn_stack, virtual_stack},
 };
 use lapce_core::mode::Modes;
 
@@ -27,7 +24,7 @@ use crate::{
     window_tab::CommonData,
 };
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct KeymapPicker {
     cmd: RwSignal<Option<LapceCommand>>,
     keymap: RwSignal<Option<KeyMap>>,
@@ -39,12 +36,8 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
     let keypress = common.keypress;
     let ui_line_height_memo = common.ui_line_height;
     let ui_line_height = move || ui_line_height_memo.get() * 1.2;
-    let modal = create_memo(move |_| config.get().core.modal);
-    let picker = KeymapPicker {
-        cmd: create_rw_signal(None),
-        keymap: create_rw_signal(None),
-        keys: create_rw_signal(Vec::new()),
-    };
+    let modal = Memo::new(move |_| config.get().core.modal);
+    let picker: KeymapPicker = Default::default();
 
     let cx = Scope::current();
     let text_input_view = TextInputBuilder::new().build(cx, editors, common.clone());
@@ -110,9 +103,9 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
         move |(i, (cmd, keymap)): (usize, (LapceCommand, Option<KeyMap>))| {
             let local_keymap = keymap.clone();
             let local_cmd = cmd.clone();
-            stack((
-                container(
-                    text(
+            Stack::new((
+                Container::new(
+                    Label::new(
                         cmd.kind
                             .desc()
                             .map(|desc| desc.to_string())
@@ -153,7 +146,7 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
                         },
                         |k| k.clone(),
                         move |key| {
-                            text(key.clone()).style(move |s| {
+                            Label::new(key.clone()).style(move |s| {
                                 s.padding_horiz(5.0)
                                     .padding_vert(1.0)
                                     .margin_right(5.0)
@@ -202,7 +195,7 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
                         move || modes.clone(),
                         |m| m.clone(),
                         move |mode| {
-                            text(mode.clone()).style(move |s| {
+                            Label::new(mode.clone()).style(move |s| {
                                 s.padding_horiz(5.0)
                                     .padding_vert(1.0)
                                     .margin_right(5.0)
@@ -226,8 +219,8 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
                             .apply_if(!modal.get(), |s| s.hide())
                     })
                 },
-                container(
-                    text(
+                Container::new(
+                    Label::new(
                         keymap
                             .as_ref()
                             .and_then(|keymap| keymap.when.clone())
@@ -249,7 +242,7 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
                         .flex_grow(1.0f32)
                 }),
             ))
-            .on_click_stop(move |_| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 let keymap = if let Some(keymap) = local_keymap.clone() {
                     keymap
                 } else {
@@ -279,22 +272,22 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
             })
         };
 
-    stack((
-        container(
+    Stack::new((
+        Container::new(
             text_input_view
                 .placeholder(|| "Search Key Bindings".to_string())
-                .keyboard_navigable()
                 .request_focus(|| {})
                 .style(move |s| {
                     s.width_pct(100.0)
                         .border_radius(6.0)
                         .border(1.0)
                         .border_color(config.get().color(LapceColor::LAPCE_BORDER))
+                        .keyboard_navigable()
                 }),
         )
         .style(|s| s.padding_bottom(10.0).width_pct(100.0)),
-        stack((
-            container(text("Command").style(move |s| {
+        Stack::new((
+            Container::new(Label::new("Command").style(move |s| {
                 s.text_ellipsis().padding_horiz(10.0).min_width(0.0)
             }))
             .style(move |s| {
@@ -306,7 +299,7 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
                     .border_right(1.0)
                     .border_color(config.get().color(LapceColor::LAPCE_BORDER))
             }),
-            text("Key Binding").style(move |s| {
+            Label::new("Key Binding").style(move |s| {
                 s.width(200.0)
                     .items_center()
                     .padding_horiz(10.0)
@@ -314,7 +307,7 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
                     .border_right(1.0)
                     .border_color(config.get().color(LapceColor::LAPCE_BORDER))
             }),
-            text("Modes").style(move |s| {
+            Label::new("Modes").style(move |s| {
                 s.width(200.0)
                     .items_center()
                     .padding_horiz(10.0)
@@ -323,7 +316,7 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
                     .border_color(config.get().color(LapceColor::LAPCE_BORDER))
                     .apply_if(!modal.get(), |s| s.hide())
             }),
-            container(text("When").style(move |s| {
+            Container::new(Label::new("When").style(move |s| {
                 s.text_ellipsis().padding_horiz(10.0).min_width(0.0)
             }))
             .style(move |s| {
@@ -344,7 +337,7 @@ pub fn keymap_view(editors: Editors, common: Rc<CommonData>) -> impl View {
                 .border_color(config.color(LapceColor::LAPCE_BORDER))
                 .background(config.color(LapceColor::EDITOR_CURRENT_LINE))
         }),
-        container(
+        Container::new(
             Scroll::new(
                 virtual_stack(
                     items,
@@ -378,9 +371,9 @@ fn keyboard_picker_view(
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
     let picker_cmd = picker.cmd;
-    let view = container(
-        stack((
-            label(move || {
+    let view = Container::new(
+        Stack::new((
+            Label::derived(move || {
                 picker_cmd.with(|cmd| {
                     cmd.as_ref()
                         .map(|cmd| {
@@ -405,7 +398,7 @@ fn keyboard_picker_view(
                 },
                 |(i, k)| (*i, k.clone()),
                 move |(_, key)| {
-                    text(key.clone()).style(move |s| {
+                    Label::new(key.clone()).style(move |s| {
                         s.padding_horiz(5.0)
                             .padding_vert(1.0)
                             .margin_right(5.0)
@@ -430,8 +423,8 @@ fn keyboard_picker_view(
                     .border_color(config.color(LapceColor::LAPCE_BORDER))
                     .background(config.color(LapceColor::EDITOR_BACKGROUND))
             }),
-            stack((
-                text("Save")
+            Stack::new((
+                Label::new("Save")
                     .style(move |s| {
                         let config = config.get();
                         s.width(100.0)
@@ -452,7 +445,7 @@ fn keyboard_picker_view(
                                 ))
                             })
                     })
-                    .on_click_stop(move |_| {
+                    .on_event_stop(EventListener::Click, move |_, _| {
                         let keymap = picker.keymap.get_untracked();
                         if let Some(keymap) = keymap {
                             let keys = picker.keys.get_untracked();
@@ -466,7 +459,7 @@ fn keyboard_picker_view(
                             );
                         }
                     }),
-                text("Cancel")
+                Label::new("Cancel")
                     .style(move |s| {
                         let config = config.get();
                         s.margin_left(20.0)
@@ -488,7 +481,7 @@ fn keyboard_picker_view(
                                 ))
                             })
                     })
-                    .on_click_stop(move |_| {
+                    .on_event_stop(EventListener::Click, move |_, _| {
                         picker.keymap.set(None);
                     }),
             ))
@@ -514,7 +507,6 @@ fn keyboard_picker_view(
                 .background(config.color(LapceColor::PANEL_BACKGROUND))
         }),
     )
-    .keyboard_navigable()
     .on_event_stop(EventListener::KeyDown, move |_, event| {
         if let Some(keypress) = KeyPressData::keypress(event) {
             if let Some(keypress) = keypress.keymap_press() {
@@ -544,12 +536,13 @@ fn keyboard_picker_view(
             .size_pct(100.0, 100.0)
             .items_center()
             .justify_center()
+            .keyboard_navigable()
             .apply_if(picker.keymap.with(|keymap| keymap.is_none()), |s| s.hide())
     })
     .debug_name("keyboard picker");
 
     let id = view.id();
-    create_effect(move |_| {
+    Effect::new(move |_| {
         if picker.keymap.with(|k| k.is_some()) {
             id.request_focus();
         }

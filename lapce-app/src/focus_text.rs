@@ -1,15 +1,10 @@
 use floem::{
-    Renderer, View, ViewId,
-    peniko::{
-        Color,
-        kurbo::{Point, Rect},
-    },
+    View, ViewId,
+    peniko::{Color, kurbo::Point},
     prop_extractor,
-    reactive::create_effect,
-    style::{FontFamily, FontSize, LineHeight, Style, TextColor},
-    taffy::prelude::NodeId,
+    reactive::Effect,
+    style::{FontFamily, FontSize, LineHeight, TextColor},
     text::{Attrs, AttrsList, FamilyOwned, FontWeight, TextLayout},
-    views::RichText,
 };
 
 prop_extractor! {
@@ -34,17 +29,17 @@ pub fn focus_text(
 ) -> FocusText {
     let id = ViewId::new();
 
-    create_effect(move |_| {
+    Effect::new(move |_| {
         let new_text = text();
         id.update_state(FocusTextState::Text(new_text));
     });
 
-    create_effect(move |_| {
+    Effect::new(move |_| {
         let focus_color = focus_color();
         id.update_state(FocusTextState::FocusColor(focus_color));
     });
 
-    create_effect(move |_| {
+    Effect::new(move |_| {
         let focus_indices = focus_indices();
         id.update_state(FocusTextState::FocusIndices(focus_indices));
     });
@@ -56,7 +51,7 @@ pub fn focus_text(
         focus_color: Color::BLACK,
         focus_indices: Vec::new(),
         available_text: None,
-        available_width: None,
+        // available_width: None,
         available_text_layout: None,
         style: Default::default(),
     }
@@ -69,7 +64,7 @@ pub struct FocusText {
     focus_color: Color,
     focus_indices: Vec<usize>,
     available_text: Option<String>,
-    available_width: Option<f32>,
+    // available_width: Option<f32>,
     available_text_layout: Option<TextLayout>,
     style: Extractor,
 }

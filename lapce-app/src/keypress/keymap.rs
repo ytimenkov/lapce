@@ -497,8 +497,8 @@ impl Display for KeyMapKey {
                             _ => f.write_str("Meta"),
                         }
                     }
-                    KeyCode::Hyper => f.write_str("Hyper"),
-                    KeyCode::Turbo => f.write_str("Turbo"),
+                    // KeyCode::Hyper => f.write_str("Hyper"),
+                    // KeyCode::Turbo => f.write_str("Turbo"),
                     KeyCode::Abort => f.write_str("Abort"),
                     KeyCode::Resume => f.write_str("Resume"),
                     KeyCode::Suspend => f.write_str("Suspend"),

@@ -61,7 +61,6 @@ use crate::{
     },
     completion::{CompletionData, CompletionStatus},
     config::LapceConfig,
-    db::LapceDb,
     debug::{DapData, LapceBreakpoint, RunDebugMode, RunDebugProcess},
     doc::DocContent,
     editor::{

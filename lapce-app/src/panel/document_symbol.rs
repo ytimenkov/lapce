@@ -2,11 +2,12 @@ use std::{ops::AddAssign, path::PathBuf, rc::Rc};
 
 use floem::{
     View,
+    event::listener as EventListener,
     peniko::Color,
     reactive::{RwSignal, Scope, SignalGet, SignalUpdate, SignalWith},
     style::CursorStyle,
     views::{
-        Decorators, Scroll, VirtualVector, container, editor::id::Id, label, stack,
+        Container, Decorators, Label, Scroll, Stack, VirtualVector, editor::id::Id,
         svg, virtual_stack,
     },
 };
@@ -220,8 +221,8 @@ pub fn symbol_panel(
                 let open = data.open;
                 let has_child = !data.children.is_empty();
                 let kind = data.item.kind;
-                stack((
-                    container(
+                Stack::new((
+                    Container::new(
                         svg(move || {
                             let config = config.get();
                             let svg_str = match open.get() {
@@ -242,8 +243,8 @@ pub fn symbol_panel(
                                  .color(color)
                         })
                     ).style(|s| s.padding(4.0).margin_left(6.0).margin_right(2.0))
-                    .on_click_stop({
-                        move |_x| {
+                    .on_event_stop(EventListener::Click, {
+                        move |_,_| {
                             if has_child {
                                 open.update(|x| {
                                     *x = !*x;
@@ -266,15 +267,15 @@ pub fn symbol_panel(
                                     config.color(LapceColor::LAPCE_ICON_ACTIVE)
                                 }))
                         }),
-                    label(move || {
+                    Label::new(
                             data.name.replace('\n', "↵")
-                    })
+                   )
                     .style(move |s| {
                         s.selectable(false)
                     }),
-                    label(move || {
-                        data.detail.clone().unwrap_or_default()
-                    }).style(move |s| s.margin_left(6.0)
+                    Label::new(
+                        data.detail.unwrap_or_default()
+                    ).style(move |s| s.margin_left(6.0)
                                               .color(config.get().color(LapceColor::EDITOR_DIM))
                                               .selectable(false)
                                               .apply_if(
@@ -296,10 +297,10 @@ pub fn symbol_panel(
                             .cursor(CursorStyle::Pointer)
                         })
                 })
-                .on_click_stop({
+                .on_event_stop(EventListener::Click, {
                     let window_tab_data = window_tab_data.clone();
                     let data = rw_data;
-                    move |_| {
+                    move |_,_| {
                         let data = data.get_untracked();
                             window_tab_data
                                 .common

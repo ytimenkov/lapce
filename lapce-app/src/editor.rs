@@ -14,7 +14,7 @@ use floem::{
     menu::Menu,
     prelude::SignalTrack,
     reactive::{
-        ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith, batch,
+        Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith,
     },
     ui_events::{
         keyboard::Modifiers,
@@ -68,7 +68,6 @@ use crate::{
     command::{CommandKind, InternalCommand, LapceCommand, LapceWorkbenchCommand},
     completion::CompletionStatus,
     config::LapceConfig,
-    db::LapceDb,
     doc::{Doc, DocContent, DocumentHighlight},
     editor_tab::EditorTabChild,
     id::{DiffEditorId, EditorTabId},
@@ -449,8 +448,9 @@ impl EditorData {
                 None
             };
 
-        let deltas =
-            batch(|| doc.do_edit(&mut cursor, cmd, modal, &mut register, smart_tab));
+        let deltas = Effect::batch(|| {
+            doc.do_edit(&mut cursor, cmd, modal, &mut register, smart_tab)
+        });
 
         if !deltas.is_empty() {
             if let Some(data) = yank_data {
@@ -2959,7 +2959,7 @@ impl EditorData {
         let mode = self.cursor().with_untracked(|c| c.get_mode());
         let pointer_pos = pointer_event.state.logical_point();
 
-        let (offset, _, affinity) = self.editor.offset_of_point(mode, pointer_pos);
+        let (offset, ..) = self.editor.offset_of_point(mode, pointer_pos);
         let doc = self.doc();
         let pointer_inside_selection = doc.buffer.with_untracked(|buffer| {
             self.cursor()

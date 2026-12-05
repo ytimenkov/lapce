@@ -3,14 +3,12 @@ use std::{rc::Rc, sync::Arc};
 use floem::{
     View,
     context::LayoutChanged,
+    event::listener as EventListener,
     menu::Menu,
     peniko::Color,
-    prelude::listener as EventListener,
-    reactive::{
-        Memo, ReadSignal, RwSignal, SignalGet, SignalUpdate, SignalWith, create_memo,
-    },
+    reactive::{Memo, ReadSignal, RwSignal, SignalGet, SignalUpdate, SignalWith},
     style::{AlignItems, CursorStyle, JustifyContent},
-    views::{Decorators, container, drag_window_area, empty, label, stack, svg},
+    views::{Container, Decorators, Empty, Label, Stack, drag_window_area, svg},
 };
 use lapce_core::meta;
 use lapce_rpc::proxy::ProxyStatus;
@@ -36,8 +34,8 @@ fn left(
 ) -> impl View {
     let is_local = workspace.kind.is_local();
     let is_macos = cfg!(target_os = "macos");
-    stack((
-        empty().style(move |s| {
+    Stack::new((
+        Empty::new().style(move |s| {
             let should_hide = if is_macos {
                 num_window_tabs.get() > 1
             } else {
@@ -45,7 +43,7 @@ fn left(
             };
             s.width(75.0).apply_if(should_hide, |s| s.hide())
         }),
-        container(svg(move || config.get().ui_svg(LapceIcons::LOGO)).style(
+        Container::new(svg(move || config.get().ui_svg(LapceIcons::LOGO)).style(
             move |s| {
                 let config = config.get();
                 s.size(16.0, 16.0)
@@ -68,20 +66,22 @@ fn left(
         }),
         tooltip_label(
             config,
-            container(svg(move || config.get().ui_svg(LapceIcons::REMOTE)).style(
-                move |s| {
-                    let config = config.get();
-                    let size = (config.ui.icon_size() as f32 + 2.0).min(30.0);
-                    s.size(size, size).color(if is_local {
-                        config.color(LapceColor::LAPCE_ICON_ACTIVE)
-                    } else {
-                        match proxy_status.get() {
-                            Some(_) => Color::WHITE,
-                            None => config.color(LapceColor::LAPCE_ICON_ACTIVE),
-                        }
-                    })
-                },
-            )),
+            Container::new(
+                svg(move || config.get().ui_svg(LapceIcons::REMOTE)).style(
+                    move |s| {
+                        let config = config.get();
+                        let size = (config.ui.icon_size() as f32 + 2.0).min(30.0);
+                        s.size(size, size).color(if is_local {
+                            config.color(LapceColor::LAPCE_ICON_ACTIVE)
+                        } else {
+                            match proxy_status.get() {
+                                Some(_) => Color::WHITE,
+                                None => config.color(LapceColor::LAPCE_ICON_ACTIVE),
+                            }
+                        })
+                    },
+                ),
+            ),
             || "Connect to Remote",
         )
         .popout_menu(move || {
@@ -147,7 +147,7 @@ fn left(
                     )
                 })
         }),
-        drag_window_area(empty())
+        drag_window_area(Empty::new())
             .style(|s| s.height_pct(100.0).flex_basis(0.0).flex_grow(1.0f32)),
     ))
     .style(move |s| {
@@ -168,10 +168,10 @@ fn middle(
     let local_workspace = workspace.clone();
     let can_jump_backward = {
         let main_split = main_split.clone();
-        create_memo(move |_| main_split.can_jump_location_backward(true))
+        Memo::new(move |_| main_split.can_jump_location_backward(true))
     };
     let can_jump_forward =
-        create_memo(move |_| main_split.can_jump_location_forward(true));
+        Memo::new(move |_| main_split.can_jump_location_forward(true));
 
     let jump_backward = move || {
         clickable_icon(
@@ -224,9 +224,9 @@ fn middle(
         })
     };
 
-    stack((
-        stack((
-            drag_window_area(empty())
+    Stack::new((
+        Stack::new((
+            drag_window_area(Empty::new())
                 .style(|s| s.height_pct(100.0).flex_basis(0.0).flex_grow(1.0f32)),
             jump_backward(),
             jump_forward(),
@@ -236,8 +236,8 @@ fn middle(
                 .flex_grow(1.0f32)
                 .justify_content(JustifyContent::FlexEnd)
         }),
-        container(
-            stack((
+        Container::new(
+            Stack::new((
                 svg(move || config.get().ui_svg(LapceIcons::SEARCH)).style(
                     move |s| {
                         let config = config.get();
@@ -246,12 +246,10 @@ fn middle(
                             .color(config.color(LapceColor::LAPCE_ICON_ACTIVE))
                     },
                 ),
-                label(move || {
-                    if let Some(s) = local_workspace.display() {
-                        s
-                    } else {
-                        "Open Folder".to_string()
-                    }
+                Label::new(if let Some(s) = local_workspace.display() {
+                    s
+                } else {
+                    "Open Folder".to_string()
                 })
                 .style(|s| s.padding_left(10).padding_right(5).selectable(false)),
                 open_folder(),
@@ -259,7 +257,7 @@ fn middle(
             .style(|s| s.align_items(AlignItems::Center)),
         )
         .on_event_stop(EventListener::PointerDown, |_, _| {})
-        .on_click_stop(move |_| {
+        .on_event_stop(EventListener::Click, move |_, _| {
             if workspace.clone().path.is_some() {
                 workbench_command.send(LapceWorkbenchCommand::PaletteHelpAndFile);
             } else {
@@ -280,7 +278,7 @@ fn middle(
                 .border_radius(6.0)
                 .background(config.color(LapceColor::EDITOR_BACKGROUND))
         }),
-        stack((
+        Stack::new((
             clickable_icon(
                 || LapceIcons::START,
                 move || {
@@ -292,7 +290,7 @@ fn middle(
                 config,
             )
             .style(move |s| s.margin_horiz(6.0)),
-            drag_window_area(empty())
+            drag_window_area(Empty::new())
                 .style(|s| s.height_pct(100.0).flex_basis(0.0).flex_grow(1.0f32)),
         ))
         .style(move |s| {
@@ -319,7 +317,7 @@ fn right(
     window_maximized: RwSignal<bool>,
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
-    let latest_version = create_memo(move |_| {
+    let latest_version = Memo::new(move |_| {
         let latest_release = latest_release.get();
         let latest_version =
             latest_release.as_ref().as_ref().map(|r| r.version.clone());
@@ -334,10 +332,10 @@ fn right(
 
     let has_update = move || latest_version.with(|v| v.is_some());
 
-    stack((
-        drag_window_area(empty())
+    Stack::new((
+        drag_window_area(Empty::new())
             .style(|s| s.height_pct(100.0).flex_basis(0.0).flex_grow(1.0f32)),
-        stack((
+        Stack::new((
             not_clickable_icon(
                 || LapceIcons::SETTINGS,
                 || false,
@@ -401,7 +399,7 @@ fn right(
                     })
                 })
             }),
-            container(label(|| "1".to_string()).style(move |s| {
+            Container::new(Label::new("1").style(move |s| {
                 let config = config.get();
                 s.font_size(10.0)
                     .color(config.color(LapceColor::EDITOR_BACKGROUND))
@@ -449,7 +447,7 @@ pub fn title(window_tab_data: Rc<WindowTabData>) -> impl View {
     let title_height = window_tab_data.title_height;
     let update_in_progress = window_tab_data.update_in_progress;
     let config = window_tab_data.common.config;
-    stack((
+    Stack::new((
         left(
             workspace.clone(),
             lapce_command,
@@ -502,7 +500,7 @@ pub fn window_controls_view(
     window_maximized: RwSignal<bool>,
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
-    stack((
+    Stack::new((
         clickable_icon(
             || LapceIcons::WINDOW_MINIMIZE,
             || {

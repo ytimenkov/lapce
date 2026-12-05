@@ -3,19 +3,13 @@ use std::{rc::Rc, sync::Arc};
 use floem::{
     AnyView, IntoView, View,
     context::LayoutChanged,
-    event::{Event, EventPropagation},
-    kurbo::{Point, Size},
-    prelude::listener as EventListener,
-    reactive::{
-        ReadSignal, RwSignal, SignalGet, SignalUpdate, SignalWith, create_rw_signal,
-    },
+    event::{EventPropagation, listener as EventListener},
+    kurbo::Size,
+    reactive::{ReadSignal, RwSignal, SignalGet, SignalUpdate, SignalWith},
     style::{CursorStyle, Style},
     taffy::AlignItems,
-    unit::PxPctAuto,
-    views::{
-        Decorators, container, dyn_stack, empty, h_stack, label, stack,
-        stack_from_iter, tab, text,
-    },
+    unit::LengthAuto,
+    views::{Container, Decorators, Empty, Label, Stack, dyn_stack, tab},
 };
 
 use super::{
@@ -46,8 +40,8 @@ pub fn foldable_panel_section(
     open: RwSignal<bool>,
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
-    stack((
-        h_stack((
+    Stack::new((
+        Stack::horizontal((
             clickable_icon_base(
                 move || {
                     if open.get() {
@@ -70,7 +64,7 @@ pub fn foldable_panel_section(
                 .cursor(CursorStyle::Pointer)
                 .background(config.get().color(LapceColor::EDITOR_BACKGROUND))
         })
-        .on_click_stop(move |_| {
+        .on_event_stop(EventListener::Click, move |_, _| {
             open.update(|open| *open = !*open);
         }),
         child.style(move |s| s.apply_if(!open.get(), |s| s.hide())),
@@ -98,14 +92,14 @@ impl PanelBuilder {
     fn add_general(
         mut self,
         name: &'static str,
-        height: Option<PxPctAuto>,
+        height: Option<LengthAuto>,
         view: impl View + 'static,
         open: RwSignal<bool>,
         style: impl Fn(Style) -> Style + 'static,
     ) -> Self {
         let position = self.position;
         let view = foldable_panel_section(
-            text(name).style(move |s| s.selectable(false)),
+            Label::new(name).style(move |s| s.selectable(false)),
             view,
             open,
             self.config,
@@ -157,7 +151,7 @@ impl PanelBuilder {
     pub fn add_height(
         self,
         name: &'static str,
-        height: impl Into<PxPctAuto>,
+        height: impl Into<LengthAuto>,
         view: impl View + 'static,
         open: RwSignal<bool>,
     ) -> Self {
@@ -175,7 +169,7 @@ impl PanelBuilder {
     pub fn add_height_style(
         self,
         name: &'static str,
-        height: impl Into<PxPctAuto>,
+        height: impl Into<LengthAuto>,
         view: impl View + 'static,
         open: RwSignal<bool>,
         style: impl Fn(Style) -> Style + 'static,
@@ -193,7 +187,7 @@ impl PanelBuilder {
     ) -> Self {
         self.add_general(
             name,
-            Some(PxPctAuto::Pct(height)),
+            Some(LengthAuto::Pct(height)),
             view,
             open,
             std::convert::identity,
@@ -202,7 +196,7 @@ impl PanelBuilder {
 
     /// Build the panel into a view
     pub fn build(self) -> impl View {
-        stack_from_iter(self.views).style(move |s| {
+        Stack::from_iter(self.views).style(move |s| {
             s.width_full()
                 .apply_if(!self.position.is_bottom(), |s| s.flex_col())
         })
@@ -216,7 +210,7 @@ pub fn panel_container_view(
     let panel = window_tab_data.panel.clone();
     let config = window_tab_data.common.config;
     let dragging = window_tab_data.common.dragging;
-    let current_size = create_rw_signal(Size::ZERO);
+    let current_size = RwSignal::new(Size::ZERO);
     let available_size = window_tab_data.panel.available_size;
     let is_dragging_panel = move || {
         dragging
@@ -227,8 +221,8 @@ pub fn panel_container_view(
         let panel = panel.clone();
         move |position: PanelPosition| {
             let panel = panel.clone();
-            let dragging_over = create_rw_signal(false);
-            empty()
+            let dragging_over = RwSignal::new(false);
+            Empty::new()
                 .on_event(EventListener::DragTargetEnter, move |_, _| {
                     if is_dragging_panel() {
                         dragging_over.set(true);
@@ -272,9 +266,8 @@ pub fn panel_container_view(
         let panel_size = panel.size;
         move |position: PanelContainerPosition| {
             panel.panel_info();
-            let view = empty();
-            let view_id = view.id();
-            let drag_start: RwSignal<Option<_>> = create_rw_signal(None);
+            let view = Empty::new();
+            let drag_start: RwSignal<Option<_>> = Default::default();
             view.on_event_stop(EventListener::PointerDown, move |_, event| {
                 drag_start.set(Some(event.state.position));
             })
@@ -389,21 +382,20 @@ pub fn panel_container_view(
     };
 
     let is_bottom = position.is_bottom();
-    stack((
+    Stack::new((
         panel_picker(window_tab_data.clone(), position.first()),
         panel_view(window_tab_data.clone(), position.first()),
         panel_view(window_tab_data.clone(), position.second()),
         panel_picker(window_tab_data.clone(), position.second()),
         resize_drag_view(position),
-        stack((drop_view(position.first()), drop_view(position.second()))).style(
-            move |s| {
+        Stack::new((drop_view(position.first()), drop_view(position.second())))
+            .style(move |s| {
                 let is_dragging_panel = is_dragging_panel();
                 s.absolute()
                     .size_pct(100.0, 100.0)
                     .apply_if(!is_bottom, |s| s.flex_col())
                     .apply_if(!is_dragging_panel, |s| s.pointer_events_none())
-            },
-        ),
+            }),
     ))
     .on_event_stop(
         LayoutChanged::listener(),
@@ -520,7 +512,7 @@ pub fn panel_header(
     header: String,
     config: ReadSignal<Arc<LapceConfig>>,
 ) -> impl View {
-    container(label(move || header.clone())).style(move |s| {
+    Container::new(Label::new(header)).style(move |s| {
         s.padding_horiz(10.0)
             .padding_vert(6.0)
             .width_pct(100.0)
@@ -574,7 +566,7 @@ fn panel_picker(
                     }
                 }
             };
-            container(stack((
+            Container::new(Stack::new((
                 clickable_icon(
                     || icon,
                     move || {
@@ -605,7 +597,7 @@ fn panel_picker(
                         )
                 })
                 .style(|s| s.padding(1.0)),
-                label(|| "".to_string()).style(move |s| {
+                Empty::new().style(move |s| {
                     s.selectable(false)
                         .pointer_events_none()
                         .absolute()

@@ -8,19 +8,17 @@ use alacritty_terminal::{
 };
 use floem::{
     Renderer, View, ViewId,
-    context::{EventCx, PaintCx},
-    event::{Event, EventPropagation},
+    context::{EventCx, LayoutChangedListener, PaintCx},
+    event::{Event, EventPropagation, listener::EventListenerTrait},
     kurbo::Stroke,
     peniko::{
         Color,
         kurbo::{Point, Rect, Size},
     },
     prelude::SignalTrack,
-    reactive::{ReadSignal, RwSignal, SignalGet, SignalWith, create_effect},
+    reactive::{Effect, ReadSignal, RwSignal, SignalGet, SignalWith},
     text::{Attrs, AttrsList, FamilyOwned, FontWeight, TextLayout},
-    ui_events::pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerState,
-    },
+    ui_events::pointer::{PointerButton, PointerButtonEvent, PointerEvent},
     views::editor::{core::register::Clipboard, text::SystemClipboard},
 };
 use lapce_core::mode::Mode;
@@ -90,25 +88,26 @@ pub fn terminal_view(
 ) -> TerminalView {
     let id = ViewId::new();
 
-    create_effect(move |_| {
+    Effect::new(move |_| {
         let raw = raw.get();
         id.update_state(TerminalViewState::Raw(raw));
     });
 
-    create_effect(move |_| {
+    Effect::new(move |_| {
         launch_error.track();
         id.request_paint();
     });
 
     let config = terminal_panel_data.common.config;
-    create_effect(move |_| {
+
+    Effect::new(move |_| {
         config.with(|_c| {});
         id.update_state(TerminalViewState::Config);
     });
 
     let proxy = terminal_panel_data.common.proxy.clone();
 
-    create_effect(move |last| {
+    Effect::new(move |last| {
         let focus = terminal_panel_data.common.focus.get();
 
         let mut is_focused = false;
@@ -582,6 +581,16 @@ impl View for TerminalView {
             }
             _ => {}
         }
+        if let Some(layout_changed) = LayoutChangedListener::extract(&cx.event) {
+            let size = layout_changed.new_box.size();
+            if !size.is_zero_area() && size != self.size {
+                self.size = size;
+                let (width, height) = self.terminal_size();
+                self.raw.write().term.resize(TermSize::new(width, height));
+                self.proxy.terminal_resize(self.term_id, width, height);
+            }
+        }
+
         EventPropagation::Continue
     }
 
@@ -603,34 +612,6 @@ impl View for TerminalView {
             cx.window_state.request_paint(self.id);
         }
     }
-
-    // fn layout(
-    //     &mut self,
-    //     cx: &mut floem::context::LayoutCx,
-    // ) -> floem::taffy::prelude::NodeId {
-    //     cx.layout_node(self.id, false, |_cx| Vec::new())
-    // }
-
-    // fn compute_layout(
-    //     &mut self,
-    //     _cx: &mut floem::context::ComputeLayoutCx,
-    // ) -> Option<Rect> {
-    //     let layout = self.id.get_layout().unwrap_or_default();
-    //     let size = layout.size;
-    //     let size = Size::new(size.width as f64, size.height as f64);
-    //     if size.is_zero_area() {
-    //         return None;
-    //     }
-    //     if size != self.size {
-    //         self.size = size;
-    //         let (width, height) = self.terminal_size();
-    //         let term_size = TermSize::new(width, height);
-    //         self.raw.write().term.resize(term_size);
-    //         self.proxy.terminal_resize(self.term_id, width, height);
-    //     }
-
-    //     None
-    // }
 
     fn paint(&mut self, cx: &mut floem::context::PaintCx) {
         let config = self.config.get_untracked();

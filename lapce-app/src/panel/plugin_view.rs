@@ -3,15 +3,13 @@ use std::{ops::Range, rc::Rc};
 use floem::{
     IntoView, View,
     context::LayoutChanged,
+    event::listener as EventListener,
     peniko::kurbo::{Point, Rect, Size},
-    prelude::listener as EventListener,
-    reactive::{
-        RwSignal, SignalGet, SignalUpdate, SignalWith, create_memo, create_rw_signal,
-    },
+    reactive::{Memo, RwSignal, SignalGet, SignalUpdate, SignalWith},
     style::{CursorStyle, CustomStylable},
     views::{
-        Decorators, Scroll, VirtualVector, container, dyn_container, img, label,
-        scroll::ScrollChanged, stack, svg, virtual_stack,
+        Container, Decorators, Label, Scroll, Stack, VirtualVector, dyn_container,
+        img, scroll::ScrollChanged, svg, virtual_stack,
     },
 };
 use indexmap::IndexMap;
@@ -102,7 +100,7 @@ fn installed_view(plugin: PluginData) -> impl View {
         let volt_id = meta.id();
         let local_volt_id = volt_id.clone();
         let icon = volt.icon;
-        stack((
+        Stack::new((
             dyn_container(
                 move || icon.get(),
                 move |icon| match icon {
@@ -124,21 +122,21 @@ fn installed_view(plugin: PluginData) -> impl View {
                     .margin_right(10.0)
                     .padding(5)
             }),
-            stack((
-                label(move || meta.display_name.clone()).style(|s| {
+            Stack::new((
+                Label::new(meta.display_name).style(|s| {
                     s.font_bold()
                         .text_ellipsis()
                         .min_width(0.0)
                         .selectable(false)
                 }),
-                label(move || meta.description.clone())
+                Label::new(meta.description)
                     .style(|s| s.text_ellipsis().min_width(0.0).selectable(false)),
-                stack((
-                    stack((
-                        label(move || meta.author.clone()).style(|s| {
+                Stack::new((
+                    Container::new((
+                        Label::new(meta.author).style(|s| {
                             s.text_ellipsis().max_width_pct(100.0).selectable(false)
                         }),
-                        label(move || {
+                        Label::derived(move || {
                             if disabled.with(|d| d.contains(&volt_id))
                                 || workspace_disabled.with(|d| d.contains(&volt_id))
                             {
@@ -180,7 +178,7 @@ fn installed_view(plugin: PluginData) -> impl View {
                     .min_width(0.0)
             }),
         ))
-        .on_click_stop(move |_| {
+        .on_event_stop(EventListener::Click, move |_, _| {
             internal_command.send(InternalCommand::OpenVoltView {
                 volt_id: local_volt_id.clone(),
             });
@@ -198,7 +196,7 @@ fn installed_view(plugin: PluginData) -> impl View {
         })
     };
 
-    container(
+    Container::new(
         Scroll::new(
             virtual_stack(
                 move || IndexMapItems(volts.get()),
@@ -229,10 +227,10 @@ fn available_view(plugin: PluginData, core_rpc: CoreRpcHandler) -> impl View {
     let install_button =
         move |id: VoltID, info: RwSignal<VoltInfo>, installing: RwSignal<bool>| {
             let plugin = local_plugin.clone();
-            let installed = create_memo(move |_| {
+            let installed = Memo::new(move |_| {
                 installed.with(|installed| installed.contains_key(&id))
             });
-            label(move || {
+            Label::derived(move || {
                 if installed.get() {
                     "Installed".to_string()
                 } else if installing.get() {
@@ -241,8 +239,7 @@ fn available_view(plugin: PluginData, core_rpc: CoreRpcHandler) -> impl View {
                     "Install".to_string()
                 }
             })
-            .disabled(move || installed.get() || installing.get())
-            .on_click_stop(move |_| {
+            .on_event_stop(EventListener::Click, move |_, _| {
                 plugin.install_volt(info.get_untracked());
             })
             .style(move |s| {
@@ -269,6 +266,7 @@ fn available_view(plugin: PluginData, core_rpc: CoreRpcHandler) -> impl View {
                         )
                     })
                     .disabled(|s| s.background(config.color(LapceColor::EDITOR_DIM)))
+                    .set_disabled(installed.get() || installing.get())
             })
         };
 
@@ -276,7 +274,7 @@ fn available_view(plugin: PluginData, core_rpc: CoreRpcHandler) -> impl View {
         let info = volt.info.get_untracked();
         let icon = volt.icon;
         let volt_id = info.id();
-        stack((
+        Stack::new((
             dyn_container(
                 move || icon.get(),
                 move |icon| match icon {
@@ -298,17 +296,17 @@ fn available_view(plugin: PluginData, core_rpc: CoreRpcHandler) -> impl View {
                     .margin_right(10.0)
                     .padding(5)
             }),
-            stack((
-                label(move || info.display_name.clone()).style(|s| {
+            Stack::new((
+                Label::new(info.display_name).style(|s| {
                     s.font_bold()
                         .text_ellipsis()
                         .min_width(0.0)
                         .selectable(false)
                 }),
-                label(move || info.description.clone())
+                Label::new(info.description)
                     .style(|s| s.text_ellipsis().min_width(0.0).selectable(false)),
-                stack((
-                    label(move || info.author.clone()).style(|s| {
+                Stack::new((
+                    Label::new(info.author).style(|s| {
                         s.text_ellipsis()
                             .min_width(0.0)
                             .flex_grow(1.0f32)
@@ -326,7 +324,7 @@ fn available_view(plugin: PluginData, core_rpc: CoreRpcHandler) -> impl View {
                     .min_width(0.0)
             }),
         ))
-        .on_click_stop(move |_| {
+        .on_event_stop(EventListener::Click, move |_, _| {
             internal_command.send(InternalCommand::OpenVoltView {
                 volt_id: volt_id.clone(),
             });
@@ -344,15 +342,15 @@ fn available_view(plugin: PluginData, core_rpc: CoreRpcHandler) -> impl View {
         })
     };
 
-    let content_rect = create_rw_signal(Rect::ZERO);
+    let content_rect = RwSignal::new(Rect::ZERO);
 
     let editor = plugin.available.query_editor.clone();
     let focus = plugin.common.focus;
     let is_focused = move || focus.get() == Focus::Panel(PanelKind::Plugin);
-    let cursor_x = create_rw_signal(0.0);
+    let cursor_x = RwSignal::new(0.0);
 
-    stack((
-        container({
+    Stack::new((
+        Container::new({
             Scroll::new(
                 TextInputBuilder::new()
                     .is_focused(is_focused)
@@ -386,7 +384,7 @@ fn available_view(plugin: PluginData, core_rpc: CoreRpcHandler) -> impl View {
             })
         })
         .style(|s| s.padding(10.0).width_pct(100.0)),
-        container({
+        Container::new({
             Scroll::new({
                 virtual_stack(
                     move || IndexMapItems(volts.get()),

@@ -1,27 +1,21 @@
-use std::{
-    collections::HashSet,
-    rc::Rc,
-    sync::{Arc, atomic::AtomicU64},
-};
+use std::{collections::HashSet, rc::Rc, sync::atomic::AtomicU64};
 
 use anyhow::Result;
 use floem::{
     IntoView, View,
     action::show_context_menu,
     context::LayoutChanged,
+    event::listener as EventListener,
     ext_event::create_ext_action,
     kurbo::Rect,
     menu::Menu,
     prelude::Modifiers,
-    reactive::{
-        RwSignal, Scope, SignalGet, SignalUpdate, SignalWith, create_effect,
-        create_memo, create_rw_signal,
-    },
+    reactive::{Effect, Memo, RwSignal, Scope, SignalGet, SignalUpdate, SignalWith},
     style::CursorStyle,
     text::{Attrs, AttrsList},
     views::{
-        Decorators, Scroll, container, dyn_container, dyn_stack, empty, img, label,
-        rich_text, scroll, stack, svg, text,
+        Container, Decorators, Empty, Label, Scroll, Stack, dyn_container,
+        dyn_stack, img, rich_text, svg,
     },
 };
 use indexmap::IndexMap;
@@ -38,7 +32,6 @@ use sha2::{Digest, Sha256};
 use crate::{
     command::{CommandExecuted, CommandKind},
     config::{LapceConfig, color::LapceColor},
-    db::LapceDb,
     editor::EditorData,
     keypress::{KeyPressFocus, condition::Condition},
     main_split::Editors,
@@ -703,11 +696,11 @@ impl PluginData {
 
 pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
     let config = plugin.common.config;
-    let header_rect = create_rw_signal(Rect::ZERO);
-    let scroll_width: RwSignal<f64> = create_rw_signal(0.0);
+    let header_rect = RwSignal::new(Rect::ZERO);
+    let scroll_width: RwSignal<f64> = RwSignal::new(0.0);
     let internal_command = plugin.common.internal_command;
     let local_plugin = plugin.clone();
-    let plugin_info = create_memo(move |_| {
+    let plugin_info = Memo::new(move |_| {
         plugin
             .installed
             .with(|volts| {
@@ -761,14 +754,14 @@ pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
         };
         let local_plugin_info = plugin_info.clone();
         let local_plugin = plugin.clone();
-        stack((
-            text(
+        Stack::new((
+            Label::new(
                 version_info
                     .as_ref()
                     .map(|(v, _)| format!("v{v}"))
                     .unwrap_or_default(),
             ),
-            label(move || control(local_version_info.clone()))
+            Label::derived(move || control(local_version_info.clone()))
                 .style(move |s| {
                     let config = config.get();
                     s.margin_left(10)
@@ -803,10 +796,10 @@ pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
                         .disabled(|s| {
                             s.background(config.color(LapceColor::EDITOR_DIM))
                         })
+                        .set_disabled(installing.map(|i| i.get()).unwrap_or(false))
                         .selectable(false)
                 })
-                .disabled(move || installing.map(|i| i.get()).unwrap_or(false))
-                .on_click_stop(move |_| {
+                .on_event_stop(EventListener::Click, move |_, _| {
                     if let Some((meta, info, _, latest, _)) =
                         local_plugin_info.as_ref()
                     {
@@ -828,29 +821,29 @@ pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
         dyn_container(
             move || plugin_info.get(),
             move |plugin_info| {
-                stack((
-                    stack((
+                Stack::new((
+                    Stack::new((
                         match plugin_info
                             .as_ref()
                             .and_then(|(_, _, icon, _, _)| icon.clone())
                         {
-                            None => container(
+                            None => Container::new(
                                 img(move || VOLT_DEFAULT_PNG.to_vec())
                                     .style(|s| s.size_full()),
                             ),
-                            Some(VoltIcon::Svg(svg_str)) => container(
+                            Some(VoltIcon::Svg(svg_str)) => Container::new(
                                 svg(move || svg_str.clone())
                                     .style(|s| s.size_full()),
                             ),
-                            Some(VoltIcon::Img(buf)) => container(
+                            Some(VoltIcon::Img(buf)) => Container::new(
                                 img(move || buf.clone()).style(|s| s.size_full()),
                             ),
                         }
                         .style(|s| {
                             s.min_size(150.0, 150.0).size(150.0, 150.0).padding(20)
                         }),
-                        stack((
-                            text(
+                        Stack::new((
+                            Label::new(
                                 plugin_info
                                     .as_ref()
                                     .map(|(_, volt, _, _, _)| {
@@ -864,7 +857,7 @@ pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
                                         .round(),
                                 )
                             }),
-                            text(
+                            Label::new(
                                 plugin_info
                                     .as_ref()
                                     .map(|(_, volt, _, _, _)| {
@@ -890,8 +883,8 @@ pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
                                     .unwrap_or("")
                                     .to_string();
                                 let local_repo = repo.clone();
-                                stack((
-                                    text("Repository: "),
+                                Stack::new((
+                                    Label::new("Repository: "),
                                     web_link(
                                         move || repo.clone(),
                                         move || local_repo.clone(),
@@ -904,7 +897,7 @@ pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
                                     ),
                                 ))
                             },
-                            text(
+                            Label::new(
                                 plugin_info
                                     .as_ref()
                                     .map(|(_, volt, _, _, _)| volt.author.as_str())
@@ -926,22 +919,22 @@ pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
                             }
                         },
                     ),
-                    empty().style(move |s| {
+                    Empty::new().style(move |s| {
                         let rect = header_rect.get();
                         s.size(rect.width(), rect.height()).pointer_events_none()
                     }),
-                    empty().style(move |s| {
+                    Empty::new().style(move |s| {
                         s.margin_vert(6)
                             .height(1)
                             .width_full()
                             .background(config.get().color(LapceColor::LAPCE_BORDER))
                     }),
                     {
-                        let readme = create_rw_signal(None);
+                        let readme = RwSignal::new(None);
                         let info = plugin_info
                             .as_ref()
                             .map(|(_, info, _, _, _)| info.to_owned());
-                        create_effect(move |_| {
+                        Effect::new(move |_| {
                             let config = config.get();
                             let info = info.clone();
                             if let Some(info) = info {
@@ -994,37 +987,42 @@ pub fn plugin_info_view(plugin: PluginData, volt: VoltID) -> impl View {
                                     )
                                 },
                                 move |content| match content {
-                                    MarkdownContent::Text(text_layout) => container(
-                                        {
-                                            // TODO: Markdown rendering needs to be reworked
-                                            let text =
-                                                text_layout.text().to_string();
+                                    MarkdownContent::Text(text_layout) => {
+                                        Container::new(
+                                            {
+                                                // TODO: Markdown rendering needs to be reworked
+                                                let text =
+                                                    text_layout.text().to_string();
 
-                                            rich_text(
-                                                text.clone(),
-                                                markdown_attrs(),
-                                                move || {
-                                                    (text.clone(), markdown_attrs())
-                                                },
-                                            )
-                                        }
-                                        .style(|s| s.width_full()),
-                                    )
-                                    .style(|s| s.width_full()),
+                                                rich_text(
+                                                    text.clone(),
+                                                    markdown_attrs(),
+                                                    move || {
+                                                        (
+                                                            text.clone(),
+                                                            markdown_attrs(),
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                            .style(|s| s.width_full()),
+                                        )
+                                        .style(|s| s.width_full())
+                                    }
                                     MarkdownContent::Image { .. } => {
-                                        container(empty())
+                                        Container::new(Empty::new())
                                     }
                                     MarkdownContent::Separator => {
-                                        container(empty().style(move |s| {
-                                            s.width_full()
-                                                .margin_vert(5.0)
-                                                .height(1.0)
-                                                .background(
-                                                    config.get().color(
+                                        Container::new(Empty::new().style(
+                                            move |s| {
+                                                s.width_full()
+                                                    .margin_vert(5.0)
+                                                    .height(1.0)
+                                                    .background(config.get().color(
                                                         LapceColor::LAPCE_BORDER,
-                                                    ),
-                                                )
-                                        }))
+                                                    ))
+                                            },
+                                        ))
                                     }
                                 },
                             )
