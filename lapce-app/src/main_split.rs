@@ -15,11 +15,7 @@ use floem::{
 };
 use itertools::Itertools;
 use lapce_core::{
-    buffer::rope_text::RopeText,
-    command::FocusCommand,
-    cursor::{Cursor, CursorAffinity},
-    rope_text_pos::RopeTextPosition,
-    selection::Selection,
+    command::FocusCommand, cursor::Cursor, rope_text_pos::RopeTextPosition,
     syntax::Syntax,
 };
 use lapce_rpc::{
@@ -406,8 +402,8 @@ pub struct MainSplitData {
     pub references: RwSignal<ReferencesRoot>,
     pub implementations: RwSignal<crate::panel::implementation_view::ReferencesRoot>,
     pub active_editor: Memo<Option<EditorData>>,
-    pub find_editor: EditorData,
-    pub replace_editor: EditorData,
+    pub find_term: RwSignal<String>,
+    pub replace_term: RwSignal<String>,
     pub locations: RwSignal<imbl::Vector<EditorLocation>>,
     pub current_location: RwSignal<usize>,
     pub width: RwSignal<f64>,
@@ -443,8 +439,6 @@ impl MainSplitData {
         );
         let current_location = cx.create_rw_signal(0);
         let diagnostics = cx.create_rw_signal(imbl::HashMap::new());
-        let find_editor = editors.make_local(cx, common.clone());
-        let replace_editor = editors.make_local(cx, common.clone());
 
         let active_editor = cx.create_memo(move |_| -> Option<EditorData> {
             let active_editor_tab = active_editor_tab.get()?;
@@ -472,14 +466,18 @@ impl MainSplitData {
             Some(editor)
         });
 
-        {
-            let buffer = find_editor.doc().buffer;
+        let find_term = RwSignal::new(String::new());
+
+        cx.create_effect({
+            let find_term = find_term.read_only();
             let find = common.find.clone();
-            cx.create_effect(move |_| {
-                let content = buffer.with(|buffer| buffer.to_string());
-                find.set_find(&content);
-            });
-        }
+
+            move |_| {
+                find_term.with(|text| {
+                    find.set_find(text);
+                });
+            }
+        });
 
         Self {
             scope: cx,
@@ -492,8 +490,8 @@ impl MainSplitData {
             docs,
             scratch_docs,
             active_editor,
-            find_editor,
-            replace_editor,
+            find_term,
+            replace_term: Default::default(),
             diagnostics,
             locations,
             current_location,
@@ -2401,20 +2399,21 @@ impl MainSplitData {
 
     pub fn set_find_pattern(&self, pattern: Option<String>) {
         if let Some(pattern) = pattern {
-            self.find_editor.doc().reload(Rope::from(pattern), true);
+            self.find_term.set(pattern);
         }
-        let pattern_len = self
-            .find_editor
-            .doc()
-            .buffer
-            .with_untracked(|buffer| buffer.len());
-        self.find_editor.cursor().update(|cursor| {
-            cursor.set_insert(Selection::region(
-                0,
-                pattern_len,
-                CursorAffinity::Backward,
-            ))
-        });
+        // TODO: This seems to select whole text...
+        // let pattern_len = self
+        //     .find_editor
+        //     .doc()
+        //     .buffer
+        //     .with_untracked(|buffer| buffer.len());
+        // self.find_editor.cursor().update(|cursor| {
+        //     cursor.set_insert(Selection::region(
+        //         0,
+        //         pattern_len,
+        //         CursorAffinity::Backward,
+        //     ))
+        // });
     }
 
     pub fn open_volt_view(&self, id: VoltID) {

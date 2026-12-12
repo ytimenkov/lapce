@@ -3,7 +3,7 @@ use std::{
 };
 
 use floem::{
-    Renderer, View, ViewId,
+    HasViewId, Renderer, View, ViewId,
     action::{set_ime_allowed, set_ime_cursor_area},
     context::{LayoutChanged, PaintCx, StyleCx},
     event::{
@@ -22,8 +22,10 @@ use floem::{
         SignalWith,
     },
     style::{CursorColor, CursorStyle, CustomStylable, Style, TextColor},
+    unit::UnitExt,
     views::{
-        Clip, Container, Decorators, Empty, Label, Scroll, Stack, dyn_stack,
+        Clip, Container, Decorators, Empty, Label, Scroll, Stack, TextInput,
+        dyn_stack,
         editor::{
             CurrentLineColor, CursorSurroundingLines, Editor, EditorStyle,
             IndentGuideColor, IndentStyleProp, Modal, ModalRelativeLine,
@@ -58,11 +60,13 @@ use super::{DocSignal, EditorData, gutter::editor_gutter_view};
 use crate::{
     app::clickable_icon,
     command::InternalCommand,
-    config::{LapceConfig, color::LapceColor, editor::WrapStyle, icon::LapceIcons},
+    config::{
+        LapceConfig, color::LapceColor, color_theme::resolve_text_input_style,
+        editor::WrapStyle, icon::LapceIcons,
+    },
     debug::{DapData, LapceBreakpoint},
     doc::DocContent,
     editor::gutter::FoldingDisplayItem,
-    text_input::TextInputBuilder,
     window_tab::{CommonData, Focus, WindowTabData},
     workspace::LapceWorkspace,
 };
@@ -1351,8 +1355,6 @@ pub fn editor_container_view(
     let main_split = window_tab_data.main_split.clone();
     let editors = main_split.editors;
     let scratch_docs = main_split.scratch_docs;
-    let find_editor = main_split.find_editor;
-    let replace_editor = main_split.replace_editor;
     let replace_active = main_split.common.find.replace_active;
     let replace_focus = main_split.common.find.replace_focus;
     let debug_breakline = window_tab_data.terminal.breakline;
@@ -1390,12 +1392,13 @@ pub fn editor_container_view(
             }),
             find_view(
                 editor,
-                find_editor,
+                main_split.find_term,
                 find_focus,
-                replace_editor,
+                main_split.replace_term,
                 replace_active,
                 replace_focus,
                 is_active,
+                main_split.common.clone(),
             )
             .debug_name("find view"),
         ))
@@ -2259,32 +2262,47 @@ fn editor_content(
 }
 
 fn search_editor_view(
-    find_editor: EditorData,
+    find_term: RwSignal<String>,
     find_focus: RwSignal<bool>,
     is_active: impl Fn(bool) -> bool + 'static + Copy,
     replace_focus: RwSignal<bool>,
+    common: Rc<CommonData>,
 ) -> impl View {
-    let config = find_editor.common.config;
+    let config = common.config;
 
-    let case_matching = find_editor.common.find.case_matching;
-    let whole_word = find_editor.common.find.whole_words;
-    let is_regex = find_editor.common.find.is_regex;
-    let visual = find_editor.common.find.visual;
+    let case_matching = common.find.case_matching;
+    let whole_word = common.find.whole_words;
+    let is_regex = common.find.is_regex;
+    let visual = common.find.visual;
+
+    // TODO: Handle Enter / Esc as search / close search, similar to palette,
+    // once decided how to hanlde focus / route events.
+    let text_input = TextInput::new(find_term)
+        .style(move |_s| {
+            resolve_text_input_style(config.get())
+                .border(0)
+                .width(100.0.pct())
+        })
+        .on_event_cont(EventListener::PointerDown, move |_, _| {
+            find_focus.set(true);
+            replace_focus.set(false);
+        });
+
+    Effect::new({
+        let text_input_view_id = text_input.view_id();
+        move |_| {
+            if is_active(true)
+                && visual.get()
+                && find_focus.get()
+                && !replace_focus.get()
+            {
+                text_input_view_id.request_focus();
+            }
+        }
+    });
 
     Stack::new((
-        TextInputBuilder::new()
-            .is_focused(move || {
-                is_active(true)
-                    && visual.get()
-                    && find_focus.get()
-                    && !replace_focus.get()
-            })
-            .build_editor(find_editor)
-            .on_event_cont(EventListener::PointerDown, move |_, _| {
-                find_focus.set(true);
-                replace_focus.set(false);
-            })
-            .style(|s| s.width_pct(100.0)),
+        text_input,
         clickable_icon(
             || LapceIcons::SEARCH_CASE_SENSITIVE,
             move || {
@@ -2339,30 +2357,43 @@ fn search_editor_view(
 }
 
 fn replace_editor_view(
-    replace_editor: EditorData,
+    replace_term: RwSignal<String>,
     replace_active: RwSignal<bool>,
     replace_focus: RwSignal<bool>,
     is_active: impl Fn(bool) -> bool + 'static + Copy,
     find_focus: RwSignal<bool>,
+    common: Rc<CommonData>,
 ) -> impl View {
-    let config = replace_editor.common.config;
-    let visual = replace_editor.common.find.visual;
+    let config = common.config;
+    let visual = common.find.visual;
+
+    let text_input = TextInput::new(replace_term)
+        .style(move |_s| {
+            resolve_text_input_style(config.get())
+                .border(0)
+                .width(100.0.pct())
+        })
+        .on_event_cont(EventListener::PointerDown, move |_, _| {
+            find_focus.set(true);
+            replace_focus.set(true);
+        });
+
+    Effect::new({
+        let text_input_view_id = text_input.view_id();
+        move |_| {
+            if is_active(true)
+                && visual.get()
+                && find_focus.get()
+                && replace_active.get()
+                && replace_focus.get()
+            {
+                text_input_view_id.request_focus()
+            }
+        }
+    });
 
     Stack::new((
-        TextInputBuilder::new()
-            .is_focused(move || {
-                is_active(true)
-                    && visual.get()
-                    && find_focus.get()
-                    && replace_active.get()
-                    && replace_focus.get()
-            })
-            .build_editor(replace_editor)
-            .on_event_cont(EventListener::PointerDown, move |_, _| {
-                find_focus.set(true);
-                replace_focus.set(true);
-            })
-            .style(|s| s.width_pct(100.0)),
+        text_input,
         Empty::new().style(move |s| {
             let config = config.get();
             let size = config.ui.icon_size() as f32 + 10.0;
@@ -2382,17 +2413,16 @@ fn replace_editor_view(
 
 fn find_view(
     editor: RwSignal<EditorData>,
-    find_editor: EditorData,
+    find_term: RwSignal<String>,
     find_focus: RwSignal<bool>,
-    replace_editor: EditorData,
+    replace_term: RwSignal<String>,
     replace_active: RwSignal<bool>,
     replace_focus: RwSignal<bool>,
     is_active: impl Fn(bool) -> bool + 'static + Copy,
+    common: Rc<CommonData>,
 ) -> impl View {
-    let common = find_editor.common.clone();
     let config = common.config;
     let find_visual = common.find.visual;
-    let replace_doc = replace_editor.doc_signal();
     let focus = common.focus;
 
     let find_pos = Memo::new(move |_| {
@@ -2435,10 +2465,11 @@ fn find_view(
                 )
                 .style(|s| s.padding_horiz(6.0)),
                 search_editor_view(
-                    find_editor,
+                    find_term,
                     find_focus,
                     is_active,
                     replace_focus,
+                    common.clone(),
                 ),
                 Label::derived(move || {
                     let (current, all) = find_pos.get();
@@ -2491,20 +2522,19 @@ fn find_view(
                     s.width(width)
                 }),
                 replace_editor_view(
-                    replace_editor,
+                    replace_term,
                     replace_active,
                     replace_focus,
                     is_active,
                     find_focus,
+                    common.clone(),
                 ),
                 clickable_icon(
                     || LapceIcons::SEARCH_REPLACE,
                     move || {
-                        let text = replace_doc
+                        editor
                             .get_untracked()
-                            .buffer
-                            .with_untracked(|b| b.to_string());
-                        editor.get_untracked().replace_next(&text);
+                            .replace_next(&replace_term.get_untracked());
                     },
                     move || false,
                     || false,
@@ -2515,11 +2545,9 @@ fn find_view(
                 clickable_icon(
                     || LapceIcons::SEARCH_REPLACE_ALL,
                     move || {
-                        let text = replace_doc
+                        editor
                             .get_untracked()
-                            .buffer
-                            .with_untracked(|b| b.to_string());
-                        editor.get_untracked().replace_all(&text);
+                            .replace_all(&replace_term.get_untracked());
                     },
                     move || false,
                     || false,

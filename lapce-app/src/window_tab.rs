@@ -1942,29 +1942,23 @@ impl WindowTabData {
             InternalCommand::Search { pattern } => {
                 self.main_split.set_find_pattern(pattern);
             }
-            InternalCommand::FindEditorReceiveChar { s } => {
-                self.main_split.find_editor.receive_char(&s);
+            InternalCommand::FindEditorReceiveChar { .. } => {
+                // self.main_split.find_editor.receive_char(&s);
             }
-            InternalCommand::ReplaceEditorReceiveChar { s } => {
-                self.main_split.replace_editor.receive_char(&s);
+            InternalCommand::ReplaceEditorReceiveChar { .. } => {
+                // self.main_split.replace_editor.receive_char(&s);
             }
-            InternalCommand::FindEditorCommand {
-                command,
-                count,
-                mods,
-            } => {
-                self.main_split
-                    .find_editor
-                    .run_command(&command, count, mods);
+            InternalCommand::FindEditorCommand { .. } => {
+                // TODO: Those probably not needed if floem's focus rules are used, rather than
+                // keeping track of what's focused in lapce and directing manually...
+                // self.main_split
+                //     .find_editor
+                //     .run_command(&command, count, mods);
             }
-            InternalCommand::ReplaceEditorCommand {
-                command,
-                count,
-                mods,
-            } => {
-                self.main_split
-                    .replace_editor
-                    .run_command(&command, count, mods);
+            InternalCommand::ReplaceEditorCommand { .. } => {
+                // self.main_split
+                //     .replace_editor
+                //     .run_command(&command, count, mods);
             }
             InternalCommand::FocusEditorTab { editor_tab_id } => {
                 self.main_split.active_editor_tab.set(Some(editor_tab_id));
