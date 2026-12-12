@@ -2771,7 +2771,7 @@ impl WindowTabData {
             let word = active_editor.map(|editor| editor.word_at_cursor());
             if let Some(word) = word {
                 if !word.is_empty() {
-                    self.global_search.set_pattern(word);
+                    self.global_search.search_term.set(word);
                 }
             }
         }

@@ -3,9 +3,12 @@ use std::{path::PathBuf, rc::Rc, sync::Arc};
 use floem::{
     View,
     event::listener as EventListener,
-    reactive::{ReadSignal, SignalGet, SignalUpdate},
+    reactive::{ReadSignal, SignalGet, SignalUpdate, SignalWith},
     style::{CursorStyle, Style},
-    views::{Container, Decorators, Label, Scroll, Stack, svg, virtual_stack},
+    unit::UnitExt,
+    views::{
+        Container, Decorators, Label, Scroll, Stack, TextInput, svg, virtual_stack,
+    },
 };
 use lapce_xi_rope::find::CaseMatching;
 
@@ -13,12 +16,14 @@ use super::{kind::PanelKind, position::PanelPosition};
 use crate::{
     app::clickable_icon,
     command::InternalCommand,
-    config::{LapceConfig, color::LapceColor, icon::LapceIcons},
+    config::{
+        LapceConfig, color::LapceColor, color_theme::resolve_text_input_style,
+        icon::LapceIcons,
+    },
     editor::location::{EditorLocation, EditorPosition},
     focus_text::focus_text,
     global_search::{GlobalSearchData, SearchMatchData},
     listener::Listener,
-    text_input::TextInputBuilder,
     window_tab::{Focus, WindowTabData},
     workspace::LapceWorkspace,
 };
@@ -28,7 +33,6 @@ pub fn global_search_panel(
     _position: PanelPosition,
 ) -> impl View {
     let global_search = window_tab_data.global_search.clone();
-    let editor = global_search.editor.clone();
     let config = global_search.common.config;
     let workspace = global_search.common.workspace.clone();
     let internal_command = global_search.common.internal_command;
@@ -37,15 +41,16 @@ pub fn global_search_panel(
     let is_regex = global_search.common.find.is_regex;
 
     let focus = global_search.common.focus;
-    let is_focused = move || focus.get() == Focus::Panel(PanelKind::Search);
 
     Stack::new((
         Container::new(
             Stack::new((
-                TextInputBuilder::new()
-                    .is_focused(is_focused)
-                    .build_editor(editor.clone())
-                    .style(|s| s.width_pct(100.0)),
+                TextInput::new(global_search.search_term).style(move |_| {
+                    resolve_text_input_style(config.get())
+                        .width(100_f64.pct())
+                        .border(0)
+                        .keyboard_navigable()
+                }),
                 clickable_icon(
                     || LapceIcons::SEARCH_CASE_SENSITIVE,
                     move || {
@@ -207,6 +212,7 @@ fn search_result(
                                     )
                                 })
                         }),
+                        // TODO: Nested virtual stacks don't work really well - outer scrolling is messed up...
                         virtual_stack(
                             move || {
                                 if expanded.get() {
@@ -261,7 +267,6 @@ fn search_result(
                                 .style(move |s| {
                                     let config = config.get();
                                     let icon_size = config.ui.icon_size() as f32;
-                                    let text_height = config.ui.font_size() as f64;
                                     s.margin_left(10.0 + icon_size + 6.0)
                                         .hover(|s| {
                                             s.cursor(CursorStyle::Pointer)
@@ -269,7 +274,10 @@ fn search_result(
                                                 LapceColor::PANEL_HOVERED_BACKGROUND,
                                             ))
                                         })
-                                        .height(text_height)
+                                        // TODO: Focus text can't tell its dimensions, so it has to have proper height,
+                                        // otherwise virtual stack layout freaks out and goes into infinite loop adding
+                                        // and removing elements.
+                                        .height(ui_line_height.get())
                                 })
                                 .on_event_stop(
                                     EventListener::Click,
@@ -300,8 +308,13 @@ fn search_result(
                     .style(|s| s.flex_col())
                 },
             )
-            .item_size_fn(|(_, match_data): &(PathBuf, SearchMatchData)| {
-                match_data.height()
+            .item_size_fn(move |(_, match_data): &(PathBuf, SearchMatchData)| {
+                let count = if match_data.expanded.get() {
+                    match_data.matches.with(|m| m.len()) + 1
+                } else {
+                    1
+                };
+                ui_line_height.get() * count as f64
             })
             .style(|s| s.flex_col().min_width_pct(100.0).line_height(1.8))
         })
