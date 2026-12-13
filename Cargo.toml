@@ -1,5 +1,6 @@
 [package]
 name         = "lapce"
+homepage     = "https://lapce.dev"
 version      = { workspace = true }
 authors      = { workspace = true }
 edition      = { workspace = true }
@@ -20,14 +21,12 @@ name = "lapce-proxy"
 path = "lapce-proxy/src/bin/lapce-proxy.rs"
 
 [workspace]
-members = ["lapce-app", "lapce-proxy", "lapce-rpc", "lapce-core"]
 
 [workspace.package]
 version      = "0.4.6"
 edition      = "2024"
 rust-version = "1.98.0"
 license      = "Apache-2.0"
-homepage     = "https://lapce.dev"
 authors      = ["Dongdong Zhou <dzhou121@gmail.com>"]
 
 [features]
