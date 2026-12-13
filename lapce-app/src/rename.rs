@@ -6,25 +6,20 @@ use floem::{
     prelude::Modifiers,
     reactive::{RwSignal, Scope, SignalGet, SignalUpdate, SignalWith},
 };
-use lapce_core::{
-    command::FocusCommand, cursor::CursorAffinity, mode::Mode, selection::Selection,
-};
+use lapce_core::{command::FocusCommand, mode::Mode};
 use lapce_rpc::proxy::ProxyResponse;
-use lapce_xi_rope::Rope;
 use lsp_types::Position;
 
 use crate::{
     command::{CommandExecuted, CommandKind, InternalCommand, LapceCommand},
-    editor::EditorData,
     keypress::{KeyPressFocus, condition::Condition},
-    main_split::Editors,
     window_tab::{CommonData, Focus},
 };
 
 #[derive(Clone, Debug)]
 pub struct RenameData {
     pub active: RwSignal<bool>,
-    pub editor: EditorData,
+    pub text: RwSignal<String>,
     pub start: RwSignal<usize>,
     pub position: RwSignal<Position>,
     pub path: RwSignal<PathBuf>,
@@ -44,8 +39,8 @@ impl KeyPressFocus for RenameData {
     fn run_command(
         &self,
         command: &LapceCommand,
-        count: Option<usize>,
-        mods: Modifiers,
+        _count: Option<usize>,
+        _mods: Modifiers,
     ) -> CommandExecuted {
         match &command.kind {
             CommandKind::Workbench(_) => {}
@@ -56,35 +51,29 @@ impl KeyPressFocus for RenameData {
             CommandKind::Edit(_)
             | CommandKind::Move(_)
             | CommandKind::MultiSelection(_) => {
-                self.editor.run_command(command, count, mods);
+                // self.editor.run_command(command, count, mods);
             }
             CommandKind::MotionMode(_) => {}
         }
         CommandExecuted::Yes
     }
 
-    fn receive_char(&self, c: &str) {
-        self.editor.receive_char(c);
+    fn receive_char(&self, _c: &str) {
+        // self.editor.receive_char(c);
     }
 }
 
 impl RenameData {
-    pub fn new(cx: Scope, editors: Editors, common: Rc<CommonData>) -> Self {
-        let active = cx.create_rw_signal(false);
-        let start = cx.create_rw_signal(0);
-        let position = cx.create_rw_signal(Position::default());
-        let layout_rect = cx.create_rw_signal(Rect::ZERO);
-        let path = cx.create_rw_signal(PathBuf::new());
-        let editor = editors.make_local(cx, common.clone());
-        Self {
-            active,
-            editor,
-            start,
-            position,
-            layout_rect,
-            path,
+    pub fn new(cx: Scope, common: Rc<CommonData>) -> Self {
+        cx.enter(|| Self {
             common,
-        }
+            active: Default::default(),
+            text: Default::default(),
+            start: Default::default(),
+            position: Default::default(),
+            path: Default::default(),
+            layout_rect: Default::default(),
+        })
     }
 
     pub fn start(
@@ -94,14 +83,14 @@ impl RenameData {
         start: usize,
         position: Position,
     ) {
-        self.editor.doc().reload(Rope::from(&placeholder), true);
-        self.editor.cursor().update(|cursor| {
-            cursor.set_insert(Selection::region(
-                0,
-                placeholder.len(),
-                CursorAffinity::Backward,
-            ))
-        });
+        self.text.set(placeholder);
+        // self.editor.cursor().update(|cursor| {
+        //     cursor.set_insert(Selection::region(
+        //         0,
+        //         placeholder.len(),
+        //         CursorAffinity::Backward,
+        //     ))
+        // });
         self.path.set(path);
         self.start.set(start);
         self.position.set(position);
@@ -130,12 +119,7 @@ impl RenameData {
     }
 
     fn confirm(&self) {
-        let new_name = self
-            .editor
-            .doc()
-            .buffer
-            .with_untracked(|buffer| buffer.to_string());
-        let new_name = new_name.trim();
+        let new_name = self.text.with_untracked(|s| s.trim().to_string());
         if !new_name.is_empty() {
             let path = self.path.get_untracked();
             let position = self.position.get_untracked();
@@ -146,14 +130,11 @@ impl RenameData {
                         .send(InternalCommand::ApplyWorkspaceEdit { edit });
                 }
             });
-            self.common.proxy.rename(
-                path,
-                position,
-                new_name.to_string(),
-                move |result| {
+            self.common
+                .proxy
+                .rename(path, position, new_name, move |result| {
                     send(result);
-                },
-            );
+                });
         }
         self.cancel();
     }

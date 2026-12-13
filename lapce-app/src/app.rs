@@ -105,7 +105,6 @@ use crate::{
     plugin::{PluginData, plugin_info_view},
     settings::{settings_view, theme_color_settings_view},
     status::status,
-    text_input::TextInputBuilder,
     title::{title, window_controls_view},
     tracing::*,
     update::ReleaseInfo,
@@ -3398,47 +3397,45 @@ fn code_action(window_tab_data: Rc<WindowTabData>) -> impl View {
 }
 
 fn rename(window_tab_data: Rc<WindowTabData>) -> impl View {
-    let editor = window_tab_data.rename.editor.clone();
-    let active = window_tab_data.rename.active;
     let layout_rect = window_tab_data.rename.layout_rect;
     let config = window_tab_data.common.config;
 
-    Container::new(
-        Container::new(
-            TextInputBuilder::new()
-                .is_focused(move || active.get())
-                .build_editor(editor)
-                .style(|s| s.width(150.0)),
+    let text_input = TextInput::new(window_tab_data.rename.text)
+        .style(move |_s| resolve_text_input_style(config.get()).width(150.0));
+
+    Effect::new({
+        let text_input_view_id = text_input.view_id();
+        let active = window_tab_data.rename.active;
+        move |_| {
+            if active.get() {
+                text_input_view_id.request_focus();
+            }
+        }
+    });
+
+    Container::new(text_input)
+        .on_event_stop(
+            LayoutChanged::listener(),
+            move |_, LayoutChanged { new_box, .. }| {
+                layout_rect.set(*new_box);
+            },
         )
-        .style(move |s| {
-            let config = config.get();
-            s.font_family(config.editor.font_family.clone())
-                .font_size(config.editor.font_size() as f32)
-                .border(1.0)
-                .border_radius(6.0)
-                .border_color(config.color(LapceColor::LAPCE_BORDER))
-                .background(config.color(LapceColor::EDITOR_BACKGROUND))
-        }),
-    )
-    .on_event_stop(
-        LayoutChanged::listener(),
-        move |_, LayoutChanged { new_box, .. }| {
-            layout_rect.set(*new_box);
-        },
-    )
-    .on_event_stop(EventListener::PointerMove, |_, _| {})
-    .on_event_stop(EventListener::PointerDown, |_, _| {})
-    .style(move |s| {
-        let origin = window_tab_data.rename_origin();
-        s.position(Position::Absolute)
-            .apply_if(!active.get(), |s| s.hide())
-            .margin_left(origin.x as f32)
-            .margin_top(origin.y as f32)
-            .background(config.get().color(LapceColor::PANEL_BACKGROUND))
-            .border_radius(6.0)
-            .padding(6.0)
-    })
-    .debug_name("Rename Layer")
+        .on_event_stop(EventListener::PointerMove, |_, _| {})
+        .on_event_stop(EventListener::PointerDown, |_, _| {})
+        .style({
+            let active = window_tab_data.rename.active;
+            move |s| {
+                let origin = window_tab_data.rename_origin();
+                s.position(Position::Absolute)
+                    .apply_if(!active.get(), |s| s.hide())
+                    .margin_left(origin.x as f32)
+                    .margin_top(origin.y as f32)
+                    .background(config.get().color(LapceColor::PANEL_BACKGROUND))
+                    .border_radius(6.0)
+                    .padding(6.0)
+            }
+        })
+        .debug_name("Rename Layer")
 }
 
 fn window_tab(window_tab_data: Rc<WindowTabData>) -> impl View {
